@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use App\Repository\DynamicPriceRepository;
+use App\Service\DynamicPriceBackfill;
 use DateTimeImmutable;
 
 /**
@@ -115,5 +116,36 @@ final class DynamicPriceRepositoryDbTest extends DatabaseTestCase
             new DateTimeImmutable('2026-08-01 00:00:00'),
             new DateTimeImmutable('2026-08-02 00:00:00'),
         ));
+    }
+
+    public function testBackfillIsIdempotentAndScopedToTheRequestedZoneAndDates(): void
+    {
+        $backfill = DynamicPriceBackfill::fromArguments(['--from=2026-11-01', '--to=2026-12-01', '--zone=' . self::ZONE]);
+        $other = new DynamicPriceRepository($this->pdo(), '10YNL----------L');
+        $repo = $this->repo();
+        $price = static fn (string $start, float $rate): array => [
+            'period_start' => new DateTimeImmutable($start),
+            'resolution_min' => 15,
+            'price_eur_kwh' => $rate,
+        ];
+        $repo->upsertPrices([$price('2026-12-01T00:00Z', 0.50)], 'entsoe');
+        $other->upsertPrices([$price('2026-11-01T00:00Z', 0.60)], 'entsoe');
+
+        $returned = $backfill->filterPrices([
+            $price('2026-10-31T23:45Z', 0.17),
+            $price('2026-11-01T00:00Z', 0.21),
+            $price('2026-11-30T23:45Z', 0.22),
+            $price('2026-12-01T00:00Z', 0.23),
+        ]);
+        self::assertSame(2, $repo->upsertPrices($returned, 'entsoe'));
+        self::assertSame(2, $repo->upsertPrices($returned, 'entsoe'));
+
+        self::assertSame(4, (int) $this->pdo()->query('SELECT COUNT(*) FROM dynamic_prices')->fetchColumn());
+        self::assertSame([
+            '2026-11-01 00:00:00' => 0.21,
+            '2026-11-30 23:45:00' => 0.22,
+        ], $repo->getQuarterPrices($backfill->from, $backfill->to));
+        self::assertSame(['2026-11-01 00:00:00' => 0.60], $other->getQuarterPrices($backfill->from, $backfill->to));
+        self::assertSame(['2026-12-01 00:00:00' => 0.50], $repo->getQuarterPrices($backfill->to, $backfill->to->modify('+1 day')));
     }
 }

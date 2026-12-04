@@ -38,13 +38,18 @@ final class ScheduledTaskRunner
         }
     }
 
-    public function run(string $job): int
+    /** @param list<string> $arguments */
+    public function run(string $job, array $arguments = []): int
     {
         $script = match ($job) {
             'dynamic-prices' => 'cron_dynamic_prices.php',
             'load-profiles' => 'cron_load_profile_check.php',
             default => throw new RuntimeException('Unknown scheduled task'),
         };
+        $backfill = $arguments !== [];
+        if ($backfill && $job !== 'dynamic-prices') {
+            throw new RuntimeException('Only dynamic-prices accepts backfill arguments');
+        }
         $lock = fopen($this->root . '/var/scheduler/' . $job . '.lock', 'c');
         if ($lock === false) {
             throw new RuntimeException('Cannot open task lock');
@@ -70,7 +75,7 @@ final class ScheduledTaskRunner
                 throw new RuntimeException('Cannot create task output');
             }
             try {
-                $process = proc_open([PHP_BINARY, $this->root . '/app/scripts/' . $script], [
+                $process = proc_open([PHP_BINARY, $this->root . '/app/scripts/' . $script, ...$arguments], [
                     0 => ['file', '/dev/null', 'r'],
                     1 => ['file', $temp, 'a'],
                     2 => ['file', $temp, 'a'],
@@ -80,8 +85,12 @@ final class ScheduledTaskRunner
                 }
                 $status = proc_close($process);
                 $output = (string) file_get_contents($temp);
-                if ($log !== null && @file_put_contents($log, gmdate('c') . ' exit=' . $status . "\n" . $output, FILE_APPEND) === false) {
+                $logHeader = gmdate('c') . ($backfill ? ' backfill' : '') . ' exit=' . $status;
+                if ($log !== null && @file_put_contents($log, $logHeader . "\n" . $output, FILE_APPEND) === false) {
                     fwrite(STDERR, "Task log unavailable; task result and notifications retained.\n");
+                }
+                if ($backfill) {
+                    return $status;
                 }
                 $missing = [];
                 if ($job === 'load-profiles' && $status === 2) {

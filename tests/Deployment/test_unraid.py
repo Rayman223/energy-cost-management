@@ -327,6 +327,37 @@ class OperatorTest(unittest.TestCase):
 
 
 class TaskProcessTest(unittest.TestCase):
+    def test_backfill_shares_price_lock_and_preserves_scheduled_alert(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in ("var/scheduler", "var/tmp", "var/notifications", "logs", "app/scripts"):
+                (root / name).mkdir(parents=True)
+            (root / "app/bootstrap.php").write_text("<?php return [];")
+            (root / "app/scripts/cron_dynamic_prices.php").write_text(
+                '<?php if ($argc === 1) exit(1); echo implode(" ", array_slice($argv, 1));'
+            )
+            code = (
+                "require $argv[1].'/vendor/autoload.php'; "
+                "exit((new App\\Service\\ScheduledTaskRunner($argv[2]))->run('dynamic-prices', array_slice($argv, 3)));"
+            )
+            args = ["--from=2026-11-01", "--to=2026-12-01", "--zone=10YBE----------2"]
+
+            def task(*options):
+                command = ["php", "-r", code, str(REPO), str(root), *options]
+                return subprocess.run(command, capture_output=True, text=True, timeout=5)
+
+            self.assertEqual(task().returncode, 1)
+            alert = root / "var/notifications/dynamic-prices.json"
+            scheduled_alert = alert.read_bytes()
+            with (root / "var/scheduler/dynamic-prices.lock").open("w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                self.assertEqual(task(*args).returncode, 75)
+            result = task(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(alert.read_bytes(), scheduled_alert)
+            log = (root / "logs/dynamic-prices.log").read_text()
+            self.assertIn("backfill exit=0\n" + " ".join(args), log)
+
     def test_pause_lock_error_and_independent_task(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)

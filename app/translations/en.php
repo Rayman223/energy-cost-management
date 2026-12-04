@@ -450,6 +450,7 @@ return [
     'dash.warn.tariff_gap'      => 'No tariff grid covers {days} of this period ({from} → {to}): those days are billed at the neighbouring period’s rate.',
     'dash.warn.no_tariff'       => 'No tariff grid is in force over the displayed period.',
     'dash.warn.tariff_gap_hint' => 'Complete your grids under Tariffs for an exact estimate.',
+    'dash.warn.monthly_prices_unavailable' => 'Provisional total: there are too few market prices to calculate the monthly energy rate.',
 
     'dash.period.current_month'  => 'Current month estimate',
     'dash.period.current_period' => 'Current period estimate',

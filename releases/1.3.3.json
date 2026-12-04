@@ -1,0 +1,9 @@
+{
+  "version": "1.3.3",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.3",
+      "content": "**Monthly electricity pricing**\n- Show a provisional-total warning in French, English, German and Dutch when missing day-ahead quotations prevent the dashboard from calculating the contract's monthly energy rate. Keep consumption and the available cost components visible.\n\n**Operations and validation**\n- Add a repeatable, date- and zone-scoped ENTSO-E backfill command. On Unraid it shares the regular import lock and private log.\n- Document how to check market-price coverage and backfill a missing month. Add regression tests for UTC boundaries, repeated imports, the Unraid task and the restoration of the monthly RLP-weighted price."
+    }
+  }
+}

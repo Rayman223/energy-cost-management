@@ -449,6 +449,7 @@ return [
     'dash.warn.tariff_gap'      => 'Kein Tarif deckt {days} dieses Zeitraums ab ({from} → {to}): Diese Tage werden zum Tarif des angrenzenden Zeitraums abgerechnet.',
     'dash.warn.no_tariff'       => 'Für den angezeigten Zeitraum gilt kein Tarif.',
     'dash.warn.tariff_gap_hint' => 'Vervollständigen Sie Ihre Tarife unter Tarife für eine genaue Schätzung.',
+    'dash.warn.monthly_prices_unavailable' => 'Vorläufiger Gesamtbetrag: Für die Berechnung des monatlichen Energiepreises liegen zu wenige Marktpreise vor.',
 
     'dash.period.current_month'  => 'Schätzung laufender Monat',
     'dash.period.current_period' => 'Schätzung laufender Zeitraum',

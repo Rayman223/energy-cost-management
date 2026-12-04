@@ -255,6 +255,9 @@ function tariffGapHtml(data) {
 
     const isCurrentMonth = (navYear === NOW_YEAR && navMonth === NOW_MONTH);
     const periodLabel    = isCurrentMonth ? tr('dash.period.current_month') : `${MONTHS_SHORT[navMonth-1]} ${navYear}`;
+    const monthlyPricesWarning = data.dynamic_unavailable_reason_key
+      ? `<div class="tariff-warn">${escapeHtml(tr(data.dynamic_unavailable_reason_key))}</div>`
+      : '';
 
     el.innerHTML = tariffGapHtml(data) + `<div class="cost-wrap">
       <div class="cost-lines">
@@ -282,6 +285,7 @@ function tariffGapHtml(data) {
         ` : ''}
 
         <div class="cost-group-sep"></div>
+        ${monthlyPricesWarning}
         ${costVatRows(c, row)}
       </div>
       <div class="cost-total-card">
