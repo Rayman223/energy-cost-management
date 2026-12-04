@@ -19,6 +19,9 @@ cron_dynamic_prices.php     → orchestration : zones, fenêtre, boucle
   DynamicPriceRepository    → upsert idempotent dans `dynamic_prices`
 ```
 
+Le client sélectionne les prix day-ahead (`contract_MarketAgreement.type=A01`).
+Le parseur écarte les séries d'un autre type de contrat avant l'écriture.
+
 | Rôle | Fichier |
 | --- | --- |
 | Script CLI | [`app/scripts/cron_dynamic_prices.php`](../scripts/cron_dynamic_prices.php) |

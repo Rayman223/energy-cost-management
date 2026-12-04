@@ -42,6 +42,13 @@ final class EntsoePriceParser
         $prices  = [];
 
         foreach ($xml->TimeSeries as $series) {
+            // A44 peut contenir des séries intrajournalières. Les anciens
+            // documents day-ahead peuvent omettre le type de contrat.
+            $contractType = (string) $series->{'contract_MarketAgreement.type'};
+            if ($contractType !== '' && $contractType !== 'A01') {
+                continue;
+            }
+
             foreach ($series->Period as $period) {
                 $resolutionMin = $this->resolutionToMinutes((string) $period->resolution);
                 if ($resolutionMin === 0) {

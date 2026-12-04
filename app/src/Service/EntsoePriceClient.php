@@ -40,12 +40,13 @@ final class EntsoePriceClient
     {
         $utc   = new DateTimeZone('UTC');
         $query = http_build_query([
-            'securityToken' => $this->securityToken,
-            'documentType'  => self::DOCUMENT_TYPE,
-            'in_Domain'     => $this->biddingZone,
-            'out_Domain'    => $this->biddingZone,
-            'periodStart'   => $from->setTimezone($utc)->format('YmdHi'),
-            'periodEnd'     => $to->setTimezone($utc)->format('YmdHi'),
+            'securityToken'                 => $this->securityToken,
+            'documentType'                  => self::DOCUMENT_TYPE,
+            'contract_MarketAgreement.type' => 'A01',
+            'in_Domain'                     => $this->biddingZone,
+            'out_Domain'                    => $this->biddingZone,
+            'periodStart'                   => $from->setTimezone($utc)->format('YmdHi'),
+            'periodEnd'                     => $to->setTimezone($utc)->format('YmdHi'),
         ]);
 
         $url    = $this->apiUrl . (str_contains($this->apiUrl, '?') ? '&' : '?') . $query;

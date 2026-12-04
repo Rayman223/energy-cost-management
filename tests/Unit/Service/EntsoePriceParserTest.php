@@ -92,6 +92,37 @@ final class EntsoePriceParserTest extends TestCase
         self::assertEqualsWithDelta(0.16, $prices[3]['price_eur_kwh'], 1e-9);
     }
 
+    public function testOnlyReturnsDayAheadPricesWhenAuctionsOverlap(): void
+    {
+        $xml = <<<'XML'
+            <Publication_MarketDocument xmlns="urn:iec62325.351:tc-62325-503:publicationdocument:7:3">
+              <type>A44</type>
+              <TimeSeries>
+                <contract_MarketAgreement.type>A01</contract_MarketAgreement.type>
+                <Period>
+                  <timeInterval><start>2026-11-01T00:00Z</start><end>2026-11-01T00:15Z</end></timeInterval>
+                  <resolution>PT15M</resolution>
+                  <Point><position>1</position><price.amount>100.00</price.amount></Point>
+                </Period>
+              </TimeSeries>
+              <TimeSeries>
+                <contract_MarketAgreement.type>A07</contract_MarketAgreement.type>
+                <Period>
+                  <timeInterval><start>2026-11-01T00:00Z</start><end>2026-11-01T00:15Z</end></timeInterval>
+                  <resolution>PT15M</resolution>
+                  <Point><position>1</position><price.amount>200.00</price.amount></Point>
+                </Period>
+              </TimeSeries>
+            </Publication_MarketDocument>
+            XML;
+
+        $prices = (new EntsoePriceParser())->parse($xml);
+
+        self::assertCount(1, $prices);
+        self::assertSame('2026-11-01 00:00:00', $prices[0]['period_start']->format('Y-m-d H:i:s'));
+        self::assertSame(0.10, $prices[0]['price_eur_kwh']);
+    }
+
     /**
      * Repli d'heure d'automne (nuit du 25 octobre 2026, CEST → CET) : la journée
      * compte 25 heures et les deux « 02:00 » murales belges sont deux instants UTC
