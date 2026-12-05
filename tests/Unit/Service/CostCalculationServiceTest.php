@@ -2944,4 +2944,88 @@ final class CostCalculationServiceTest extends TestCase
         self::assertTrue($r['available']);
         self::assertArrayHasKey('dynamic_unavailable_reason', $r);
     }
+
+    public function testNovemberMonthlyEnergyReturnsAfterBackfillingMarketPrices(): void
+    {
+        $november = $this->electricityDeltasFor('2026-11-01 00:00:00', '2026-12-01 00:00:00');
+        $legacy = new FakeLegacyDailyRepository(
+            monthlyDeltasForMonth: $november,
+            hourlyImportDeltas: [
+                ['hour' => '2026-10-10 10:00:00', 'import_kwh' => 150.0],
+                ['hour' => '2026-11-10 10:00:00', 'import_kwh' => 150.0],
+                ['hour' => '2026-12-01 10:00:00', 'import_kwh' => 150.0],
+            ],
+        );
+        $prices = new FakeDynamicPriceRepository();
+        $grid = new TariffGrid(
+            id: 1,
+            energyType: 'electricity',
+            name: 'Variable indexé',
+            validFrom: new DateTimeImmutable('2026-01-01'),
+            validTo: null,
+            lines: [
+                'distribution' => new TariffLine('distribution', 0.08, ComponentKind::PerKwh),
+                'taxes' => new TariffLine('taxes', 0.02, ComponentKind::PerKwh),
+            ],
+            vatRate: 6.0,
+            pricingMode: 'indexed_monthly',
+            loadProfileCode: 'RLP96U',
+        );
+        $service = new CostCalculationService(
+            legacyRepo: $legacy,
+            tariffRepo: new FakeTariffRepository(grid: $grid),
+            gasRepo: new FakeGasReadingRepository(),
+            calculator: new TariffCalculatorService(),
+            dynamicPriceRepo: $prices,
+            dynamicEnabled: true,
+            loadProfileRepo: new FakeLoadProfileRepository(weights: [
+                '2026-11-10 10:00:00' => 0.25,
+                '2026-11-10 11:00:00' => 0.75,
+            ]),
+        );
+
+        foreach ([[], ['2026-11-10 10:00:00' => 0.10]] as $unusablePrices) {
+            $prices->hourlyPricesByHour = $unusablePrices;
+            $fallback = $service->estimateMonthElectricity(2026, 11);
+
+            self::assertTrue($fallback['available']);
+            self::assertSame($november, $fallback['deltas']);
+            self::assertArrayHasKey('dynamic_unavailable_reason', $fallback);
+            self::assertSame('dash.warn.monthly_prices_unavailable', $fallback['dynamic_unavailable_reason_key']);
+            self::assertSame(15.0, $fallback['cost']['total']);
+        }
+
+        $start = new DateTimeImmutable($november['from']);
+        $end = new DateTimeImmutable($november['to']);
+        for ($hour = $start; $hour < $end; $hour = $hour->modify('+1 hour')) {
+            $prices->hourlyPricesByHour[$hour->format('Y-m-d H:i:s')] = 0.20;
+        }
+        $prices->hourlyPricesByHour['2026-11-10 10:00:00'] = 0.10;
+        $prices->hourlyPricesByHour['2026-11-10 11:00:00'] = 0.30;
+        $restored = $service->estimateMonthElectricity(2026, 11);
+
+        self::assertArrayNotHasKey('dynamic_unavailable_reason_key', $restored);
+        self::assertSame($november, $restored['deltas']);
+        self::assertSame('monthly', $restored['resolution']);
+        self::assertSame('RLP96U', $restored['monthly_prices'][0]['profile_code']);
+        self::assertSame('standard_profile', $restored['load_weighting']);
+        self::assertSame(0.25, $restored['monthly_prices'][0]['price_htva']);
+        self::assertSame(39.75, $restored['energy_dynamic']);
+        self::assertSame(54.75, $restored['cost']['total']);
+
+        foreach ([10, 12] as $month) {
+            $firstDay = sprintf('2026-%02d-01 00:00:00', $month);
+            $measuredHour = $month === 10 ? '2026-10-10 10:00:00' : '2026-12-01 10:00:00';
+            $legacy->monthlyDeltasForMonth = $this->electricityDeltasFor($firstDay, $measuredHour);
+            $prices->hourlyPricesByHour = [];
+            $end = new DateTimeImmutable($measuredHour);
+            for ($hour = new DateTimeImmutable($firstDay); $hour <= $end; $hour = $hour->modify('+1 hour')) {
+                $prices->hourlyPricesByHour[$hour->format('Y-m-d H:i:s')] = 0.20;
+            }
+
+            $adjacentMonth = $service->estimateMonthElectricity(2026, $month);
+            self::assertSame('monthly', $adjacentMonth['resolution']);
+            self::assertArrayNotHasKey('dynamic_unavailable_reason_key', $adjacentMonth);
+        }
+    }
 }

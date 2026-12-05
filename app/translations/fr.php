@@ -459,6 +459,7 @@ return [
     'dash.warn.tariff_gap'      => 'Aucune grille tarifaire ne couvre {days} de cette période ({from} → {to}) : ces jours sont facturés au tarif de la période voisine.',
     'dash.warn.no_tariff'       => 'Aucune grille tarifaire n\'est en vigueur sur la période affichée.',
     'dash.warn.tariff_gap_hint' => 'Complétez vos grilles dans Tarifs pour une estimation exacte.',
+    'dash.warn.monthly_prices_unavailable' => 'Total provisoire : les cotations de marché sont insuffisantes pour calculer le prix mensuel de l’énergie.',
 
     'dash.period.current_month'  => 'Estimation mois en cours',
     'dash.period.current_period' => 'Estimation période en cours',

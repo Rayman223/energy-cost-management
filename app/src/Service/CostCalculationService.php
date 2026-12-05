@@ -65,6 +65,8 @@ final class CostCalculationService
      */
     private const PRICE_COVERAGE_MIN_PCT = 80.0;
 
+    private const MONTHLY_PRICES_UNAVAILABLE_KEY = 'dash.warn.monthly_prices_unavailable';
+
     /**
      * Longueur maximale d'une période à bornes libres (#241).
      *
@@ -1384,7 +1386,7 @@ final class CostCalculationService
             // de disparaître du dashboard le temps qu'un cron rattrape les prix.
             return $strict
                 ? ['available' => false, 'reason' => $series['reason']]
-                : $this->classicResponse($deltas, $segments, $days, $quantities, (string) $series['reason']);
+                : $this->classicResponse($deltas, $segments, $days, $quantities, $series['reason'], $series['reason_key'] ?? null);
         }
 
         /** @var list<array{slot: string, import_kwh: float}> $slots */
@@ -1561,10 +1563,17 @@ final class CostCalculationService
      * @param ?string $dynamicUnavailableReason Motif quand des sous-périodes étaient
      *        bien dynamiques mais qu'aucun prix n'était exploitable — la période est
      *        alors facturée au tarif fournisseur, ce que l'UI doit pouvoir dire.
+     * @param ?string $dynamicUnavailableReasonKey Clé du message de repli affiché au tableau de bord.
      * @return array<string, mixed>
      */
-    private function classicResponse(array $deltas, array $segments, int $days, array $quantities, ?string $dynamicUnavailableReason): array
-    {
+    private function classicResponse(
+        array $deltas,
+        array $segments,
+        int $days,
+        array $quantities,
+        ?string $dynamicUnavailableReason,
+        ?string $dynamicUnavailableReasonKey = null,
+    ): array {
         $breakdowns = [];
         foreach ($segments as $i => $segment) {
             $qty = $quantities[$i];
@@ -1600,6 +1609,9 @@ final class CostCalculationService
 
         if ($dynamicUnavailableReason !== null) {
             $response['dynamic_unavailable_reason'] = $dynamicUnavailableReason;
+        }
+        if ($dynamicUnavailableReasonKey !== null) {
+            $response['dynamic_unavailable_reason_key'] = $dynamicUnavailableReasonKey;
         }
 
         return $response;
@@ -1855,8 +1867,9 @@ final class CostCalculationService
      *
      * @param string $requestedMode Mode de la sous-période dynamique dominante (#245).
      * @return array{resolution: string, price_source: string, prices: array<string, float>,
-     *               slots: list<array{slot: string, import_kwh: float}>, fallback: ?string}
-     *         |array{reason: string} Motif d'indisponibilité si la série est inexploitable.
+     *               slots: list<array{slot: string, import_kwh: float}>, fallback: ?string,
+     *               monthly?: list<MonthlyIndexedPrice>}
+     *         |array{reason: string, reason_key?: string} Motif d'indisponibilité si la série est inexploitable.
      */
     private function resolveDynamicSeries(DateTimeImmutable $from, DateTimeImmutable $to, string $requestedMode, ?TariffGrid $indexedGrid = null): array
     {
@@ -1968,7 +1981,7 @@ final class CostCalculationService
      * @return array{resolution: string, price_source: string, prices: array<string, float>,
      *               slots: list<array{slot: string, import_kwh: float}>, fallback: ?string,
      *               monthly: list<MonthlyIndexedPrice>}
-     *         |array{reason: string}
+     *         |array{reason: string, reason_key?: string}
      */
     private function resolveMonthlyIndexedSeries(DateTimeImmutable $from, DateTimeImmutable $to, DateTimeImmutable $to1, ?TariffGrid $indexedGrid = null): array
     {
@@ -1984,7 +1997,7 @@ final class CostCalculationService
 
         $resolved = $this->monthlyIndexedPrices($from, $to, $to1, $indexedGrid);
         if ($resolved['reason'] !== null) {
-            return ['reason' => $resolved['reason']];
+            return ['reason' => $resolved['reason'], 'reason_key' => self::MONTHLY_PRICES_UNAVAILABLE_KEY];
         }
         $monthly = $resolved['monthly'];
 
@@ -2002,7 +2015,10 @@ final class CostCalculationService
         }
 
         if ($prices === []) {
-            return ['reason' => 'Aucun prix dynamique pour cette période (lancez cron_dynamic_prices).'];
+            return [
+                'reason' => 'Aucun prix dynamique pour cette période (lancez cron_dynamic_prices).',
+                'reason_key' => self::MONTHLY_PRICES_UNAVAILABLE_KEY,
+            ];
         }
 
         // Seuls les mois REELLEMENT facturés sont exposés : un mois résolu mais sans

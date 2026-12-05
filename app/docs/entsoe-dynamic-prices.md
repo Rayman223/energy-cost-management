@@ -19,6 +19,9 @@ cron_dynamic_prices.php     → orchestration : zones, fenêtre, boucle
   DynamicPriceRepository    → upsert idempotent dans `dynamic_prices`
 ```
 
+Le client sélectionne les prix day-ahead (`contract_MarketAgreement.type=A01`).
+Le parseur écarte les séries d'un autre type de contrat avant l'écriture.
+
 | Rôle | Fichier |
 | --- | --- |
 | Script CLI | [`app/scripts/cron_dynamic_prices.php`](../scripts/cron_dynamic_prices.php) |
@@ -433,11 +436,9 @@ belges et français :
 [OK] 10YFR-RTE------C : 192 prix enregistrés (2026-07-27 → 2026-07-29).
 ```
 
-Le script **n'accepte aucun argument** : ni `--zone`, ni `--from` / `--to`, ni
-`--dry-run`. Il traite systématiquement toutes les zones (config + profils) et sa
-fenêtre est fixe : **aujourd'hui 00:00 → après-demain 00:00** dans le fuseau de
-`config.timezone` (UTC par convention, étape 5), ce qui couvre le jour courant et
-le day-ahead J+1.
+Sans argument, le script traite toutes les zones (config + profils) de
+**aujourd'hui 00:00 à après-demain 00:00** dans le fuseau de `config.timezone`
+(UTC par convention, étape 5), ce qui couvre le jour courant et le day-ahead J+1.
 
 Préfixes de sortie et codes de retour :
 
@@ -453,9 +454,49 @@ Préfixes de sortie et codes de retour :
 Le code `1` est renvoyé dès qu'**au moins une** zone est en erreur ; les autres
 zones sont malgré tout traitées.
 
+### Rattraper une période passée
+
+Vérifier d'abord la couverture de la zone du contrat en utilisant la requête
+ci-dessous. Si des cotations manquent, lancer l'import avec les trois options
+`--from`, `--to` et `--zone`. Les dates désignent des minuits UTC, début inclus
+et fin exclue. Utiliser le code EIC d'une zone configurée sur l'instance.
+
+Exemple pour novembre 2026 et la zone belge sur Unraid.
+
+```bash
+docker exec -w /app energy-cost-prd php app/scripts/run_scheduled_task.php dynamic-prices \
+  --from=2026-11-01 --to=2026-12-01 --zone=10YBE----------2
+```
+
+Sur une installation classique, passer les mêmes options directement à
+`php app/scripts/cron_dynamic_prices.php`. L'import peut être relancé sans
+doublons et met à jour les cotations déjà présentes dans cette fenêtre. Un
+rattrapage sans cotations dans la fenêtre ou en échec renvoie le code `1`.
+Sur Unraid, il partage le verrou et le journal privé de la tâche `dynamic-prices`.
+Le code `75` indique que la tâche est active ou suspendue. La ligne « backfill »
+du journal donne le résultat de la commande.
+
 ---
 
 ## 8. Vérifier en base
+
+**Couverture à comparer avant et après le rattrapage** pour novembre 2026 en
+Belgique. Adapter les bornes et la zone au contrat.
+
+```sql
+SELECT resolution_min, COUNT(*) AS points,
+       MIN(period_start) AS debut_utc, MAX(period_end) AS fin_utc
+FROM dynamic_prices
+WHERE energy_type = 'electricity'
+  AND bidding_zone = '10YBE----------2'
+  AND period_start >= '2026-11-01 00:00:00'
+  AND period_start <  '2026-12-01 00:00:00'
+GROUP BY resolution_min;
+```
+
+Une série complète au quart d'heure compte 2 880 points pour ces 30 jours UTC.
+Recharger le mois sur le tableau de bord et vérifier que la ligne d'énergie
+variable et la pondération du contrat s'affichent.
 
 **Inventaire de la journée UTC en cours** — le filtre de date est indispensable :
 sans lui, `COUNT(*)` totalise tout l'historique et grossit à chaque jour écoulé,
@@ -552,7 +593,7 @@ concernent uniquement les hébergements sans scheduler interne.
 | `[WARN] aucun prix retourné` | zone sans marché day-ahead, ou publication non encore faite | Laisser la passe de 18:30 rattraper |
 | Erreur cURL / timeout | `curl` absent du conteneur, ou sortie réseau bloquée | Installer l'extension PHP `curl` ; augmenter `timeout` |
 | Le dashboard affiche du horaire alors que la base contient bien du `resolution_min = 15` | seuils de couverture non atteints | Voir ci-dessous |
-| « Aucun prix dynamique pour cette période (lancez cron_dynamic_prices). » | aucun prix en base sur la période affichée | Exécuter le cron ; vérifier l'étape 8 |
+| Prix dynamique indisponible ou total mensuel provisoire faute de cotations | prix absents ou insuffisants sur la période affichée | Vérifier la couverture (étape 8) puis rattraper la période (étape 7) |
 | Les `period_start` en base semblent décalés de 1 à 2 h par rapport à l'heure belge | comportement normal : stockage en UTC | Étape 5 — rien à corriger |
 | Une zone de profil n'a aucun prix alors que les autres en ont | zone ajoutée après la dernière passe du cron, ou code EIC invalide | Relancer le cron (étape 7) ; vérifier le code EIC |
 

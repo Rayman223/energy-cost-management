@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Infrastructure\Database;
 use App\Infrastructure\HttpClient;
 use App\Repository\DynamicPriceRepository;
+use App\Service\DynamicPriceBackfill;
 use App\Service\EntsoePriceClient;
 use App\Service\EntsoePriceParser;
 
@@ -18,8 +19,19 @@ use App\Service\EntsoePriceParser;
  *   30 13,18 * * *  php /var/www/energy-cost-management/app/scripts/cron_dynamic_prices.php
  *
  * Sur Unraid, passer par app/scripts/cron_dynamic_prices_unraid.sh.
+ * Pour un rattrapage : --from=AAAA-MM-JJ --to=AAAA-MM-JJ --zone=EIC (bornes UTC).
  * Guide complet : app/docs/entsoe-dynamic-prices.md
  */
+
+require_once __DIR__ . '/../../vendor/autoload.php';
+
+$arguments = array_slice($argv, 1);
+try {
+    $backfill = $arguments === [] ? null : DynamicPriceBackfill::fromArguments($arguments);
+} catch (InvalidArgumentException $e) {
+    fwrite(STDERR, '[ERROR] ' . $e->getMessage() . "\n");
+    exit(1);
+}
 
 $config = require __DIR__ . '/../bootstrap.php';
 
@@ -27,6 +39,10 @@ $config = require __DIR__ . '/../bootstrap.php';
 $dynCfg = $config['dynamic_prices'] ?? [];
 
 if (($dynCfg['enabled'] ?? false) !== true) {
+    if ($backfill !== null) {
+        fwrite(STDERR, "[ERROR] Rattrapage indisponible : tarif dynamique désactivé.\n");
+        exit(1);
+    }
     echo "[SKIP] Tarif dynamique désactivé (dynamic_prices.enabled = false).\n";
     exit(0);
 }
@@ -57,11 +73,18 @@ if ($stmt !== false) {
     }
 }
 $zones = array_values(array_unique($zones));
+if ($backfill !== null) {
+    if (!in_array($backfill->zone, $zones, true)) {
+        fwrite(STDERR, "[ERROR] La zone de rattrapage n’est pas configurée.\n");
+        exit(1);
+    }
+    $zones = [$backfill->zone];
+}
 
 // Fenêtre : aujourd'hui 00:00 → après-demain 00:00 (locale) afin de couvrir
 // le jour courant et le jour J+1 publié en day-ahead.
-$from = new DateTimeImmutable('today 00:00');
-$to   = $from->modify('+2 days');
+$from = $backfill->from ?? new DateTimeImmutable('today 00:00');
+$to   = $backfill->to ?? $from->modify('+2 days');
 
 $hadError = false;
 foreach ($zones as $zone) {
@@ -76,6 +99,9 @@ foreach ($zones as $zone) {
 
     try {
         $prices = $client->fetchDayAheadPrices($from, $to);
+        if ($backfill !== null) {
+            $prices = $backfill->filterPrices($prices);
+        }
     } catch (\Throwable $e) {
         echo "[ERROR] {$zone} : " . $e->getMessage() . "\n";
         $hadError = true;
@@ -83,7 +109,9 @@ foreach ($zones as $zone) {
     }
 
     if ($prices === []) {
-        echo "[WARN] {$zone} : aucun prix retourné pour la fenêtre demandée.\n";
+        $level = $backfill !== null ? 'ERROR' : 'WARN';
+        echo "[{$level}] {$zone} : aucun prix retourné pour la fenêtre demandée.\n";
+        $hadError = $hadError || $backfill !== null;
         continue;
     }
 

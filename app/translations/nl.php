@@ -449,6 +449,7 @@ return [
     'dash.warn.tariff_gap'      => 'Geen enkel tarief dekt {days} van deze periode ({from} → {to}): die dagen worden aangerekend tegen het tarief van de aangrenzende periode.',
     'dash.warn.no_tariff'       => 'Er geldt geen enkel tarief voor de weergegeven periode.',
     'dash.warn.tariff_gap_hint' => 'Vul uw tarieven aan onder Tarieven voor een exacte raming.',
+    'dash.warn.monthly_prices_unavailable' => 'Voorlopig totaal: er zijn te weinig marktprijzen om de maandelijkse energieprijs te berekenen.',
 
     'dash.period.current_month'  => 'Raming huidige maand',
     'dash.period.current_period' => 'Raming huidige periode',

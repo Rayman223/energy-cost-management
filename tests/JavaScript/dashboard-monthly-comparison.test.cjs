@@ -12,7 +12,7 @@ const boundary = source.indexOf('// ── Récapitulatif annuel');
 assert.ok(boundary > 0);
 const electricitySource = source.slice(0, boundary);
 
-function render(locale, weighting = 'standard_profile', comparison = {}, energyAmount = 2.16) {
+function render(locale, weighting = 'standard_profile', comparison = {}, energyAmount = 2.16, contractOverrides = {}) {
   const catalog = JSON.parse(execFileSync('php', ['-r',
     'echo json_encode(require $argv[1]);', resolve(root, `app/translations/${locale}.php`),
   ], { encoding: 'utf8' }));
@@ -38,6 +38,7 @@ function render(locale, weighting = 'standard_profile', comparison = {}, energyA
       cost: { total: 1.31 }, energy_dynamic: 1.31, matched_kwh: 4, coverage_pct: 100,
       ...comparison,
     },
+    ...contractOverrides,
   };
   const context = {
     document: { getElementById: id => nodes.get(id) || null },
@@ -63,7 +64,30 @@ for (const locale of ['fr', 'en', 'de', 'nl']) {
     assert.ok(!simulation.includes('RLP0N'));
     assert.ok(simulation.includes(catalog['dash.dynamic.resolution_quarter']));
     assert.ok(!contract.includes('energy_dynamic'));
+    assert.ok(!contract.includes(catalog['dash.warn.monthly_prices_unavailable']));
     assert.doesNotMatch(simulation, /<details\b[^>]*\bopen(?:\s|=|>)/);
+  });
+
+  test(`${locale}: le total est signalé comme provisoire auprès du coût contractuel`, () => {
+    const key = 'dash.warn.monthly_prices_unavailable';
+    const { contract, simulation, catalog } = render(locale, null, { available: false }, 0, {
+      resolution: null,
+      dynamic_days: 0,
+      dynamic_unavailable_reason: 'MISSING_MARKET_PRICES_TECHNICAL_REASON',
+      dynamic_unavailable_reason_key: key,
+      cost: {
+        total: 15, htva: 14.15, vat_rate: 6, vat_included: 0.85,
+        lines: [{
+          key: 'distribution', group: 'distribution', kind: 'per_kwh', amount: 15, quantity: 150, rate: 0.1,
+        }],
+      },
+    });
+    assert.ok(catalog[key]);
+    assert.ok(contract.includes(catalog[key]));
+    assert.ok(contract.includes(catalog['dash.cost.total_incl_vat']));
+    assert.ok(!contract.includes(catalog['dash.cost.energy_variable']));
+    assert.ok(!contract.includes('MISSING_MARKET_PRICES_TECHNICAL_REASON'));
+    assert.ok(!simulation.includes(catalog[key]));
   });
 
   for (const weighting of ['actual_load', 'baseload']) {
