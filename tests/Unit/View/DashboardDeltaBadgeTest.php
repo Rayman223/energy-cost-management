@@ -96,7 +96,7 @@ final class DashboardDeltaBadgeTest extends TestCase
 
         return ViewFactory::create(dirname(__DIR__, 3) . '/app/templates', $locale)->render('dashboard', [
             'cards'          => array_values(array_filter($cards, static fn (array $card): bool => $card['key'] === $key)),
-            'dbError'        => null,
+            'dashboardUnavailable' => false,
             'deltas'         => null,
             'available'      => ['fr', 'en', 'de', 'nl'],
             'initYear'       => 2026,

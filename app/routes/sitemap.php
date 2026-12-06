@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\SecurityHeaders;
+use App\Http\ServerError;
 use App\Infrastructure\Database;
 use App\Repository\StatisticsRepository;
 use App\Security\AuthGuard;
@@ -30,10 +31,7 @@ use App\Service\StatisticsService;
 try {
     $config = require __DIR__ . '/../bootstrap.php';
 } catch (\Throwable $e) {
-    SecurityHeaders::send();
-    http_response_code(503);
-    header('Content-Type: text/plain; charset=utf-8');
-    echo 'Service indisponible : configuration manquante.';
+    ServerError::sendUnavailable($e, 'sitemap/bootstrap');
 
     return;
 }
@@ -63,6 +61,7 @@ try {
         }
     }
 } catch (\Throwable $e) {
+    ServerError::log($e, 'sitemap/data');
     $countries = [];
 }
 

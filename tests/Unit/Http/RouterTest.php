@@ -71,11 +71,34 @@ final class RouterTest extends TestCase
     {
         $router = new Router();
         $router->add('GET', 'boom', static function (): JsonResponse {
-            throw new \RuntimeException('kaboom');
+            throw new \RuntimeException("private router diagnostic\nsecond line");
         });
 
-        $res = $router->dispatch(new Request('GET', ['action' => 'boom'], []));
-        self::assertSame(500, $res->status);
-        self::assertSame(['ok' => false, 'error' => 'kaboom'], $res->data);
+        $log = tmpfile();
+        self::assertIsResource($log);
+        $previousLog = ini_set('error_log', stream_get_meta_data($log)['uri']);
+        self::assertIsString($previousLog);
+
+        try {
+            $res = $router->dispatch(new Request('GET', ['action' => 'boom'], []));
+
+            self::assertSame(500, $res->status);
+            self::assertIsArray($res->data);
+            $reference = $res->data['request_id'];
+            self::assertIsString($reference);
+            self::assertMatchesRegularExpression('/^[a-f0-9]{16}$/', $reference);
+            self::assertSame([
+                'ok' => false,
+                'error' => 'Internal server error',
+                'request_id' => $reference,
+            ], $res->data);
+            self::assertStringContainsString(
+                "[api/dispatch] request_id=$reference RuntimeException: private router diagnostic second line",
+                (string) stream_get_contents($log),
+            );
+        } finally {
+            ini_set('error_log', $previousLog);
+            fclose($log);
+        }
     }
 }

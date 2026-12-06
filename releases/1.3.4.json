@@ -1,0 +1,9 @@
+{
+  "version": "1.3.4",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.4",
+      "content": "**Error handling**\n- Standardize API server errors with a generic message and a request ID that operators can look up in the server logs, including errors from incomplete HTTP Basic configuration. Document the response format in the API contract.\n- Show a generic, localized message when statistics or dashboard data cannot load. Public pages also return a generic response when startup or rendering fails.\n- Keep an interrupted GDPR download free of unrelated error text.\n- Add regression tests for error responses and their corresponding log entries."
+    }
+  }
+}

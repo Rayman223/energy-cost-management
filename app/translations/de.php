@@ -40,6 +40,7 @@ return [
     'guides.cta_stats'             => 'Wissen, wo Ihr Haushalt steht? Die Gemeinschaftsstatistik zeigt den durchschnittlichen kWh-Preis und den Jahresverbrauch, Land für Land.',
     'nav.guides'                   => 'Ratgeber',
     'error.not_found'             => 'Diese Seite existiert nicht oder wurde verschoben.',
+    'error.temporary'             => 'Der Dienst ist vorübergehend nicht verfügbar. Bitte versuche es später erneut.',
     'nav.dashboard'        => 'Übersicht',
     'nav.tariffs'          => 'Tarife',
     'nav.account'          => 'Mein Konto',
@@ -368,7 +369,6 @@ return [
     'dash.card.battery_savings'   => 'Ersparnis Batterie',
     'dash.card.vs_prev_period' => 'vs. gleicher Zeitraum Vormonat',
     'dash.card.new'            => 'neu in diesem Monat',
-    'dash.db_error_hint'       => 'Prüfen Sie {file} und stellen Sie sicher, dass die Datenbank erreichbar ist.',
 
     // Dashboard — Abschnittstitel je Energieart
     'dash.cost.electricity'    => 'Kostenschätzung Strom',
@@ -897,7 +897,6 @@ return [
     'nav.stats'                                    => 'Statistiken',
     'stats.title'                                  => 'Statistiken',
     'stats.subtitle'                               => 'Preise und Verbrauch der Gemeinschaft',
-    'stats.db_offline'                             => 'Datenbank nicht erreichbar',
     'stats.public_title'                           => 'Die Gemeinschaft',
     // Gesamtübersicht und Länderauswahl (#85)
     'stats.overall_title'                          => 'Alle Länder zusammen',

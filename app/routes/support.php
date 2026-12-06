@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\SecurityHeaders;
+use App\Http\ServerError;
 use App\I18n\Locale;
 use App\Infrastructure\Database;
 use App\Repository\SupportRepository;
@@ -47,7 +48,8 @@ try {
         $user = (new UserRepository($pdo))->findById($userId);
         if ($user?->isActive()) { $member = $repo->member($userId, $mode); $isAdmin = $user->isAdmin(); $loggedIn = true; }
     }
-} catch (Throwable) {
+} catch (Throwable $e) {
+    ServerError::log($e, 'support/data');
     $dbAvailable = false;
     $summary = ['stripe_cents' => 0, 'supporters' => []];
 }

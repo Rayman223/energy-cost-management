@@ -16,8 +16,6 @@
 - **Sécurité** : `WebAccessGuard::protect()` est appliqué en amont (liste blanche
   IP/CIDR + HTTP Basic Auth, mode API). Un accès refusé est traité par le guard
   avant tout traitement d'action.
-- **Connexion BDD** : un échec d'initialisation PDO renvoie
-  `503 { "ok": false, "error": "DB connection failed: …" }`.
 
 ### Codes de statut
 
@@ -27,8 +25,8 @@
 | 400  | Action inconnue (`Unknown action` en GET, `Unknown POST action` en POST). |
 | 405  | Verbe non géré (ni GET ni POST exploitable) → `Method not allowed`. |
 | 422  | Validation d'entrée (date invalide, year/month hors borne, valeur compteur invalide, champ requis manquant…). |
-| 500  | Exception non gérée → `{ "ok": false, "error": <message> }`. |
-| 503  | Connexion base de données impossible. |
+| 500  | Erreur interne, y compris une configuration HTTP Basic incomplète. Message `Internal server error`. |
+| 503  | API indisponible pendant le chargement de la configuration, la connexion SQL ou la préparation de la requête. Message `Service unavailable`. |
 
 ### Conventions de réponse
 
@@ -48,6 +46,8 @@
   `false`, un champ `reason` explique pourquoi (voir `CostCalculationService`).
 - Les actions **« mutation »** (POST) renvoient `{ "ok": true, … }` en succès et
   `{ "ok": false, "error": … }` en erreur.
+- Les réponses **500 et 503** contiennent `{ "ok": false, "error": "<message public>", "request_id": "<référence>" }`.
+  La référence permet de retrouver le diagnostic dans le journal du serveur.
 
 ---
 

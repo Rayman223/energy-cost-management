@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Security;
 
+use App\Http\ServerError;
 use App\Support\AppName;
 
 final class WebAccessGuard
@@ -36,7 +37,13 @@ final class WebAccessGuard
         [$expectedUser, $expectedPass] = self::expectedCredentials($security);
 
         if ($expectedUser === '' || $expectedPass === '') {
-            self::deny(500, self::message($lang, 'invalid_config'), $jsonResponse);
+            $error = new \RuntimeException('Basic authentication requires a username and password.');
+            if ($jsonResponse) {
+                ServerError::json($error, 'web/basic-auth', 500)->send();
+            } else {
+                ServerError::sendText($error, 'web/basic-auth', 500);
+            }
+            exit;
         }
 
         if (self::isSessionAuthenticated($expectedUser, $expectedPass)) {
@@ -335,12 +342,10 @@ final class WebAccessGuard
         $messages = [
             'fr' => [
                 'forbidden' => 'Accès refusé: votre adresse IP n\'est pas autorisée.',
-                'invalid_config' => 'Configuration de sécurité invalide: renseignez un nom d\'utilisateur et un mot de passe.',
                 'auth_required' => 'Authentification requise pour accéder à cette ressource.',
             ],
             'en' => [
                 'forbidden' => 'Access denied: your IP address is not allowed.',
-                'invalid_config' => 'Invalid security configuration: set a username and password.',
                 'auth_required' => 'Authentication is required to access this resource.',
             ],
         ];

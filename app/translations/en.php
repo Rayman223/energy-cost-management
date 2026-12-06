@@ -40,6 +40,7 @@ return [
     'guides.cta_stats'             => 'Want to see where your household stands? The community statistics show the average kWh price and yearly consumption, country by country.',
     'nav.guides'                   => 'Guides',
     'error.not_found'             => 'This page does not exist, or has moved.',
+    'error.temporary'             => 'The service is temporarily unavailable. Please try again later.',
     'nav.dashboard'        => 'Dashboard',
     'nav.tariffs'          => 'Tariffs',
     'nav.account'          => 'My account',
@@ -369,7 +370,6 @@ return [
     'dash.card.battery_savings'   => 'Battery savings',
     'dash.card.vs_prev_period' => 'vs same period last month',
     'dash.card.new'            => 'new this month',
-    'dash.db_error_hint'       => 'Check {file} and make sure the database is reachable.',
 
     // Dashboard — section titles per energy
     'dash.cost.electricity'    => 'Electricity cost estimate',
@@ -898,7 +898,6 @@ return [
     'nav.stats'                                    => 'Statistics',
     'stats.title'                                  => 'Statistics',
     'stats.subtitle'                               => 'Community prices and consumption',
-    'stats.db_offline'                             => 'Database unreachable',
     'stats.public_title'                           => 'The community',
     // Overall summary and country selector (#85)
     'stats.overall_title'                          => 'All countries combined',

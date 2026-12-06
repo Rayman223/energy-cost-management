@@ -13,7 +13,7 @@
  * service renvoie donc des identifiants neutres ('energy', 'ZZ', 'electricity')
  * que cette vue traduit.
  *
- * @var ?string                $dbError       Message d'erreur base, ou null
+ * @var bool                   $statsUnavailable Échec du chargement des statistiques
  * @var array<string,mixed>|null $overview    Agrégats publics ({@see \App\Service\StatisticsService})
  * @var array<string,mixed>|null $private     Comparaison du foyer, ou null (anonyme / sans pays)
  * @var bool                   $authenticated Un utilisateur actif est connecté
@@ -94,10 +94,9 @@ $symbol = \App\Domain\Currency::symbol($currency ?? 'EUR');
       'authenticated' => $authenticated ?? false,
   ]) ?>
 
-  <?php if ($dbError): ?>
+  <?php if ($statsUnavailable): ?>
   <div class="error-banner">
-    <strong>⚠ <?= $this->te('stats.db_offline') ?></strong>
-    <?= $this->e($dbError) ?>
+    <strong>⚠ <?= $this->te('error.temporary') ?></strong>
   </div>
   <?php endif; ?>
 

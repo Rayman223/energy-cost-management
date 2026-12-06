@@ -5,7 +5,7 @@ declare(strict_types=1);
 /**
  * Template du dashboard principal.
  *
- * @var string|null              $dbError
+ * @var bool                     $dashboardUnavailable
  * @var array<string,mixed>|null $deltas
  * @var list<array<string,mixed>> $cards
  * @var array<string,mixed>|null $cost
@@ -95,11 +95,9 @@ $deltaBadge = function (?float $pct, bool $lowerIsBetter, bool $isNew = false, b
       'timezone'    => $clockTimezone ?? null,
   ]) ?>
 
-  <?php if ($dbError): ?>
+  <?php if ($dashboardUnavailable): ?>
   <div class="error-banner">
-    <strong>⚠ <?= $this->te('dash.db_offline') ?></strong>
-    <?= $this->e($dbError) ?><br>
-    <?= $this->te('dash.db_error_hint', ['file' => 'app/config/config.php']) ?>
+    <strong>⚠ <?= $this->te('error.temporary') ?></strong>
   </div>
   <?php endif; ?>
 

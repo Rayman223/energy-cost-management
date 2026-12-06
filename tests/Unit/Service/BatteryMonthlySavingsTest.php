@@ -448,7 +448,7 @@ final class BatteryMonthlySavingsTest extends TestCase
 
             $cards = (new DashboardCardsService($legacy, $cost))->build([], 2026, 1, $this->at($end), $month);
             $html = $view->render('dashboard', [
-                'cards' => $cards, 'dbError' => null, 'deltas' => null,
+                'cards' => $cards, 'dashboardUnavailable' => false, 'deltas' => null,
                 'available' => ['fr', 'en', 'de', 'nl'], 'initYear' => 2026, 'initMonth' => 1,
                 'gasInitYear' => 2026, 'gasInitMonth' => 1, 'waterInitYear' => 2026, 'waterInitMonth' => 1,
             ]);
