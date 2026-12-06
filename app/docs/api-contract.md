@@ -25,7 +25,7 @@
 | 400  | Action inconnue (`Unknown action` en GET, `Unknown POST action` en POST). |
 | 405  | Verbe non géré (ni GET ni POST exploitable) → `Method not allowed`. |
 | 422  | Validation d'entrée (date invalide, year/month hors borne, valeur compteur invalide, champ requis manquant…). |
-| 500  | Échec inattendu pendant le traitement ou l'envoi de la réponse. Message `Internal server error`. |
+| 500  | Erreur interne, y compris une configuration HTTP Basic incomplète. Message `Internal server error`. |
 | 503  | API indisponible pendant le chargement de la configuration, la connexion SQL ou la préparation de la requête. Message `Service unavailable`. |
 
 ### Conventions de réponse

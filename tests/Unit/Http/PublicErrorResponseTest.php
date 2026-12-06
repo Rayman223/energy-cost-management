@@ -59,8 +59,32 @@ final class PublicErrorResponseTest extends TestCase
         yield 'login fallback' => ['/login', 'fr', 500, 'Une erreur est survenue.'];
     }
 
+    #[DataProvider('interruptedDownloads')]
+    public function testAnInterruptedResponseDoesNotReceiveErrorText(string $path): void
+    {
+        $route = <<<'PHP'
+            <?php
+            declare(strict_types=1);
+            if (isset($_GET['export'])) {
+                ob_start();
+            }
+            echo '{"exported_at":"fixture"';
+            throw new RuntimeException('Private export diagnostic');
+            PHP;
+        [, $body, $log] = $this->request($path, 'fr', $route, 255);
+
+        self::assertSame('{"exported_at":"fixture"', $body);
+        self::assertStringContainsString('Private export diagnostic', $log);
+    }
+
+    public static function interruptedDownloads(): iterable
+    {
+        yield 'response already sent' => ['/account'];
+        yield 'export with output still buffered' => ['/account?export=1'];
+    }
+
     /** @return array{int, string, string} */
-    private function request(string $path, string $locale): array
+    private function request(string $path, string $locale, ?string $accountRoute = null, int $exitCode = 0): array
     {
         $project = dirname(__DIR__, 3);
         $fixture = sys_get_temp_dir() . '/ec-route-error-' . bin2hex(random_bytes(8));
@@ -81,19 +105,24 @@ final class PublicErrorResponseTest extends TestCase
                 "$fixture/app/config/config.php",
                 '<?php declare(strict_types=1); throw new RuntimeException(' . var_export(self::CONFIG_ERROR, true) . ');',
             ));
+            if ($accountRoute !== null) {
+                self::assertNotFalse(file_put_contents("$fixture/app/routes/account.php", $accountRoute));
+            }
 
             $run = <<<'PHP'
                 $_SERVER['REQUEST_METHOD'] = 'GET';
                 $_SERVER['SCRIPT_NAME'] = '/index.php';
                 $_SERVER['REQUEST_URI'] = $argv[2];
                 $_SERVER['HTTP_ACCEPT_LANGUAGE'] = $argv[3];
+                parse_str(parse_url($argv[2], PHP_URL_QUERY) ?? '', $_GET);
                 register_shutdown_function(static function (): void {
                     fwrite(STDERR, 'status=' . (http_response_code() ?: 200) . PHP_EOL);
                 });
                 require $argv[1];
                 PHP;
             $process = proc_open(
-                [PHP_BINARY, '-d', 'display_errors=1', '-d', 'error_log=', '-r', $run, "$fixture/app/public/index.php", $path, $locale],
+                [PHP_BINARY, '-d', 'display_errors=1', '-d', 'output_buffering=0', '-d', 'log_errors=1',
+                    '-d', 'error_log=', '-r', $run, "$fixture/app/public/index.php", $path, $locale],
                 [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
                 $pipes,
             );
@@ -102,7 +131,7 @@ final class PublicErrorResponseTest extends TestCase
             $log = (string) stream_get_contents($pipes[2]);
             fclose($pipes[1]);
             fclose($pipes[2]);
-            self::assertSame(0, proc_close($process), $log);
+            self::assertSame($exitCode, proc_close($process), $log);
             self::assertSame(1, preg_match('/^status=(\d{3})$/m', $log, $match), $log);
 
             return [(int) $match[1], $body, $log];

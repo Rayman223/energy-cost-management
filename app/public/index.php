@@ -142,6 +142,12 @@ require_once __DIR__ . '/../src/Http/ServerError.php';
 try {
     require __DIR__ . '/../routes/' . $script;
 } catch (\Throwable $e) {
+    // L'export RGPD écrit le JSON par lots et peut déjà avoir des octets en tampon.
+    // Une réponse déjà entamée doit s'interrompre sans recevoir un nouveau corps.
+    if (headers_sent() || ($path === '/account' && ($_GET['export'] ?? '') === '1')) {
+        throw $e;
+    }
+
     $sendSafeHeaders();
     if ($path === '/api') {
         require_once __DIR__ . '/../src/Http/JsonResponse.php';
