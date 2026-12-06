@@ -394,6 +394,36 @@ final class MonthlyIndexedPriceCalculatorTest extends TestCase
         self::assertEqualsWithDelta(0.40, $result['2026-07']->priceHtva, self::DELTA);
     }
 
+    public function testSelectsPricingSourceAndWeightsSeparatelyAcrossMonths(): void
+    {
+        $junePrices = ['2026-06-30 23:30:00' => 0.10, '2026-06-30 23:45:00' => 0.30];
+        $julyPrices = ['2026-07-01 00:00:00' => 0.50, '2026-07-01 01:00:00' => 0.70];
+
+        $result = (new MonthlyIndexedPriceCalculator())->perMonth(
+            $this->at('2026-06-30 23:30:00'),
+            $this->at('2026-07-01 02:00:00'),
+            [
+                ['source' => 'quarter', 'resolution_min' => 15, 'prices' => $junePrices],
+                ['source' => 'hourly', 'resolution_min' => 60, 'prices' => $julyPrices],
+            ],
+            [
+                ['slot' => '2026-07-01 01:00:00', 'import_kwh' => 3.0, 'measurement_resolution_min' => 60],
+                ['slot' => '2026-06-30 23:30:00', 'import_kwh' => 100.0, 'measurement_resolution_min' => null],
+                ['slot' => '2026-07-01 00:00:00', 'import_kwh' => 1.0, 'measurement_resolution_min' => 60],
+            ],
+            ['2026-06-30 23:30:00' => 1.0, '2026-06-30 23:45:00' => 3.0],
+            'RLP',
+        );
+
+        self::assertSame(['2026-06', '2026-07'], array_keys($result));
+        self::assertSame('quarter', $result['2026-06']->priceSource);
+        self::assertSame(LoadWeighting::StandardProfile, $result['2026-06']->weighting);
+        self::assertEqualsWithDelta(0.25, $result['2026-06']->priceHtva, self::DELTA);
+        self::assertSame('hourly', $result['2026-07']->priceSource);
+        self::assertSame(LoadWeighting::ActualLoad, $result['2026-07']->weighting);
+        self::assertEqualsWithDelta(0.65, $result['2026-07']->priceHtva, self::DELTA);
+    }
+
     /**
      * Un mois trop lacunaire est ABSENT plutôt que calculé sur un échantillon biaisé :
      * l'appelant le facture alors au tarif fournisseur, comme un créneau sans prix.
