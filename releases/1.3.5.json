@@ -1,0 +1,9 @@
+{
+  "version": "1.3.5",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.5",
+      "content": "**Performance**\n- Speed up monthly indexed electricity price calculations over longer periods by grouping market prices and consumption weights by UTC month.\n- Add regression coverage for switching market price sources and weighting methods across a month boundary."
+    }
+  }
+}
