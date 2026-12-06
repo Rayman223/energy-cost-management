@@ -21,8 +21,7 @@ final class AuthGuard
 {
     /**
      * Fenêtre (secondes) pendant laquelle le statut du compte est considéré
-     * vérifié sans nouveau SELECT. Compromis : un blocage administratif se
-     * propage en {@see self::STATUS_CHECK_TTL} s au maximum.
+     * vérifié sans nouveau SELECT.
      */
     private const STATUS_CHECK_TTL = 60;
 
@@ -77,12 +76,8 @@ final class AuthGuard
     }
 
     /**
-     * Révoque immédiatement l'accès d'un compte bloqué (ou supprimé) même si sa
-     * session est encore ouverte : la connexion vérifie déjà `isActive()`, mais
-     * un blocage administratif doit prendre effet dès la requête suivante.
-     *
-     * Tolérant aux pannes : si la base est indisponible, on ne verrouille pas
-     * tout le monde (dégradation gracieuse, cohérente avec le reste de l'app).
+     * Révoque la session d'un compte bloqué ou supprimé à la première
+     * vérification réussie après expiration du cache.
      *
      * @param array<string, mixed> $config
      */
@@ -93,35 +88,48 @@ final class AuthGuard
             return;
         }
 
-        // Cache session à TTL court : évite une connexion PDO + un SELECT à CHAQUE
-        // page protégée. Le statut a été confirmé « actif » il y a moins de
-        // STATUS_CHECK_TTL s → on saute la revérification. Invalidé au login.
-        $checkedAt = $_SESSION[self::STATUS_CHECK_KEY] ?? null;
-        $now       = time();
-        // Borne des deux côtés : un horodatage futur (horloge reculée, valeur
-        // corrompue) ne doit pas suspendre la vérification au-delà du TTL.
-        if (is_int($checkedAt) && $checkedAt <= $now && ($now - $checkedAt) < self::STATUS_CHECK_TTL) {
-            return;
-        }
-
-        try {
+        $loadStatus = static function () use ($database, $userId): mixed {
             $stmt = (new Database($database))->pdo()->prepare('SELECT status FROM users WHERE id = :id LIMIT 1');
             $stmt->execute(['id' => $userId]);
-            $status = $stmt->fetchColumn();
-        } catch (\Throwable) {
-            return; // Base injoignable : ne pas verrouiller abusivement.
-        }
 
-        // Compte encore actif → mémoriser l'instant de vérification et sortir.
-        if ($status === 'active') {
-            $_SESSION[self::STATUS_CHECK_KEY] = $now;
+            return $stmt->fetchColumn();
+        };
 
+        if (self::canKeepSession($_SESSION, time(), $loadStatus)) {
             return;
         }
 
         // Bloqué ou disparu : on ferme la session et on exige une reconnexion.
         AuthSession::logout();
         self::requireLogin($jsonResponse);
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     * @param callable(): mixed $loadStatus
+     */
+    private static function canKeepSession(array &$session, int $now, callable $loadStatus): bool
+    {
+        $checkedAt = $session[self::STATUS_CHECK_KEY] ?? null;
+        if (is_int($checkedAt) && $checkedAt <= $now && ($now - $checkedAt) < self::STATUS_CHECK_TTL) {
+            return true;
+        }
+
+        try {
+            $status = $loadStatus();
+        } catch (\Throwable) {
+            // Conserve la session existante. Le cache reste expiré pour que
+            // la prochaine requête protégée retente la vérification.
+            return true;
+        }
+
+        if ($status !== 'active') {
+            return false;
+        }
+
+        $session[self::STATUS_CHECK_KEY] = $now;
+
+        return true;
     }
 
     private static function requireLogin(bool $jsonResponse): void

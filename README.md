@@ -486,8 +486,11 @@ Access control is handled by `AuthGuard` / `WebAccessGuard` and configured in
 - **Authentication** — OpenID Connect when `oidc.enabled = true` (hardened
   sessions, multi-user), otherwise the legacy HTTP Basic Auth (single tenant). The
   IP allowlist applies in both modes.
-- **Blocked accounts** — a member set to `blocked` (admin page) loses access on the
-  next request (session revoked) and their API tokens are rejected.
+- **Blocked accounts** — API tokens are rejected on the next authentication
+  attempt. A browser session is revoked when a protected request confirms the
+  account is blocked after the 60-second cache expires. If the status check
+  fails, the guard keeps the existing session and retries on the next protected
+  request.
 - CLI scripts (`cron_*`, `import_*`, `migrate`, `backfill_*`) are exempt from web
   protection.
 

@@ -58,8 +58,10 @@ Out of scope:
 - `app/config/config.php` holds every secret and is gitignored — keep it out of
   the repository and readable only by the web user.
 - Rotate the API tokens (`/account.php`) and the OIDC client secret if you
-  suspect any exposure; blocking a member from the admin page revokes their
-  session and their tokens on the next request.
+  suspect any exposure. API authentication rejects tokens from blocked members.
+  Active browser sessions check the account status after their 60-second cache
+  expires. See the [security review](app/docs/security-review.md) for the behavior
+  when the database check fails.
 - The SQL dumps written to `backups/` are unencrypted — they contain every
   member's data.
 

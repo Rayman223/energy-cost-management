@@ -140,12 +140,12 @@ Transformation du site mono-utilisateur belge en plateforme **multi-tenant**,
 - **Self-service & RGPD** (`account.php`) : profil, jetons, export JSON et
   suppression de compte en cascade.
 - **Administration** (`admin.php`, réservé aux `role=admin`) : gestion des
-  membres (rôle `user`/`admin`, statut `active`/`blocked`). Un blocage prend
-  effet **dès la requête suivante** (`AuthGuard` revérifie le statut, pas
-  seulement à la connexion). Le catalogue partagé se gère depuis la page Tarifs.
+  membres (rôle `user`/`admin`, statut `active`/`blocked`). `AuthGuard` révoque
+  la session à la première vérification réussie après expiration du cache de
+  statut (60 s). Le catalogue partagé se gère depuis la page Tarifs.
 - **Durcissement public** : CSRF sur les formulaires, en-têtes de sécurité
-  (`App\Http\SecurityHeaders` — CSP appliquée, `img-src 'self' data:`), cookies
-  de session durcis (`App\Security\Session`), secrets hors dépôt (config.php).
+  (`App\Http\SecurityHeaders` applique la CSP et l'élargit pour AdSense),
+  cookies de session durcis (`App\Security\Session`), secrets hors dépôt (config.php).
   Checklist : [security-review.md](security-review.md).
 
 ## Références

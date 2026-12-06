@@ -117,11 +117,11 @@ The format is *Auto ads*: a single asynchronous script in `<head>`, Google picks
 the placements. Ads are served on the public and application pages, never on the
 error or sign-in pages (program policy: no ads on pages without content).
 
-Enabling advertising **widens the Content-Security-Policy**: Google's ad and
-consent origins are allowed, and `style-src` gains `'unsafe-inline'` because Auto
-ads and the CMP inject their own inline styles. `script-src` never allows inline
-code. Turning `adsense.enabled` back to `false` restores the strict policy — see
-`App\Http\SecurityHeaders`.
+Enabling advertising widens the Content-Security-Policy. It allows Google's ad
+and consent origins, adds `'unsafe-inline'` to `style-src` for styles injected
+by Auto ads and the CMP, and allows advertiser images over HTTPS in `img-src`.
+`script-src` remains restricted to its listed sources. Turning `adsense.enabled`
+back to `false` restores the strict policy. See `App\Http\SecurityHeaders`.
 
 ---
 

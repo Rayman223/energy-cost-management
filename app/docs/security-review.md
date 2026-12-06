@@ -1,7 +1,7 @@
 # Revue de sécurité — ouverture publique (P7)
 
 Checklist de posture de sécurité avant exposition publique de la plateforme
-communautaire (#47). État au moment de P7. `✅` en place · `🟡` partiel /
+communautaire (#47), mise à jour pour l'audit #133. `✅` en place · `🟡` partiel /
 suivi · `⬜` non applicable en l'état.
 
 ## Authentification & sessions
@@ -13,10 +13,16 @@ suivi · `⬜` non applicable en l'état.
   `SameSite=Lax`, `Secure` en HTTPS, `use_strict_mode`, `use_only_cookies`.
 - ✅ **Fixation de session** : `session_regenerate_id(true)` à la connexion et à
   la déconnexion (`App\Security\AuthSession`).
-- ✅ **Blocage de compte immédiat** : `AuthGuard` revérifie `status = active` à
-  chaque requête (une session ouverte d'un compte bloqué est révoquée dès la
-  requête suivante, pas seulement à la prochaine connexion). Tolérant aux pannes
-  DB (pas de verrouillage global si la base est injoignable).
+- ✅ **Blocage de compte** : `AuthGuard` met en cache le dernier statut actif
+  pendant 60 s pour éviter une requête SQL à chaque accès protégé. À la première
+  vérification réussie après expiration, un compte bloqué ou supprimé perd sa
+  session. La connexion contrôle le statut et invalide ce cache.
+- 🟡 **Panne lors de la vérification du statut** : le garde conserve la session
+  existante pour éviter de déconnecter les membres pendant une panne SQL. Le
+  cache n'est pas renouvelé et chaque requête protégée retente le contrôle.
+  La révocation d'une session peut donc être retardée jusqu'au rétablissement
+  de la vérification. Les opérations qui requièrent SQL peuvent échouer pendant
+  la panne.
 - ✅ **Allowlist IP** conservée (`WebAccessGuard::enforceIp`) en complément.
 
 ## API (accès machine)
@@ -37,9 +43,16 @@ suivi · `⬜` non applicable en l'état.
 - ✅ **En-têtes de sécurité** (`App\Http\SecurityHeaders`) : `X-Content-Type-
   Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`,
   `Cross-Origin-Opener-Policy`, `HSTS` (HTTPS).
-- 🟡 **CSP en `Report-Only`** : l'app utilise encore des gestionnaires inline
-  (`onclick`…). **Suivi** : retirer les handlers inline puis passer la CSP en
-  enforcement (hors périmètre de ce PR, tracé dans #47).
+- ✅ **CSP appliquée** via l'en-tête `Content-Security-Policy`. Par défaut,
+  `script-src` et `style-src` excluent les scripts et styles inline, et
+  `img-src` se limite à `'self'` et `data:`.
+- 🟡 **CSP avec AdSense** : quand la publicité est activée et l'identifiant
+  éditeur valide, les pages concernées autorisent les origines Google
+  nécessaires aux annonces et au consentement. Les styles injectés par Auto ads
+  et le CMP nécessitent `style-src 'unsafe-inline'`. Les images publicitaires
+  peuvent provenir de domaines annonceurs HTTPS non connus à l'avance, d'où
+  `https:` dans `img-src`. Les scripts inline restent interdits. Une réduction
+  de ces autorisations doit être validée avec Auto ads et le CMP dans un navigateur.
 - ✅ **Échappement de sortie centralisé** (`View::e()` / `te()`) sur les données
   dynamiques des templates.
 
@@ -72,6 +85,5 @@ suivi · `⬜` non applicable en l'état.
 - ✅ **Contrôle de syntaxe JS** (`node --check`) — comble l'absence de lint JS
   (un `\!==` parasite avait échappé à la CI en P6).
 
-## Suivi (hors périmètre de ce PR)
-- 🟡 Enforcement CSP + suppression des handlers inline.
+## Suivi
 - 🟡 Éventuel audit de pénétration externe avant ouverture réelle.
