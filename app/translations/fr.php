@@ -45,6 +45,7 @@ return [
     'guides.cta_stats'             => 'Envie de situer votre foyer ? Les statistiques communautaires donnent le prix moyen du kWh et la consommation annuelle, pays par pays.',
     'nav.guides'                   => 'Guides',
     'error.not_found'             => 'Cette page n\'existe pas ou a été déplacée.',
+    'error.temporary'             => 'Le service est temporairement indisponible. Réessayez plus tard.',
     'nav.dashboard'        => 'Tableau de bord',
     'nav.tariffs'          => 'Tarifs',
     'nav.account'          => 'Mon compte',
@@ -378,7 +379,6 @@ return [
     'dash.card.battery_savings'   => 'Économie batterie',
     'dash.card.vs_prev_period' => 'vs même période mois préc.',
     'dash.card.new'            => 'nouveau ce mois-ci',
-    'dash.db_error_hint'       => 'Vérifiez {file} et assurez-vous que la base est joignable.',
 
     // Dashboard — titres de sections par énergie
     'dash.cost.electricity'    => 'Estimation coûts électricité',
@@ -906,7 +906,6 @@ return [
     'nav.stats'                                    => 'Statistiques',
     'stats.title'                                  => 'Statistiques',
     'stats.subtitle'                               => 'Prix et consommations de la communauté',
-    'stats.db_offline'                             => 'Base de données injoignable',
     'stats.public_title'                           => 'La communauté',
     // Récapitulatif tous pays et sélecteur de pays (#85)
     'stats.overall_title'                          => 'Tous pays confondus',

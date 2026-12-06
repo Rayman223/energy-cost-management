@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\SecurityHeaders;
+use App\Http\ServerError;
 use App\I18n\Locale;
 use App\Infrastructure\Database;
 use App\Domain\EuropeanCountries;
@@ -32,7 +33,7 @@ use App\View\ViewFactory;
 // d'erreur et des sections vides, jamais une trace d'exception.
 $config        = [];
 $view          = null;
-$dbError       = null;
+$statsUnavailable = false;
 $overview      = null;
 $overall       = null;
 $countries     = [];
@@ -59,32 +60,16 @@ if ($requestedCountry !== ''
 
 try {
     $config = require __DIR__ . '/../bootstrap.php';
-} catch (\Throwable $e) {
-    $dbError = $e->getMessage();
-}
 
-// CSP et en-têtes posés avant toute sortie, et avant toute redirection d'AuthGuard.
-SecurityHeaders::send($config);
+    // CSP et en-têtes posés avant toute sortie, y compris les redirections.
+    SecurityHeaders::send($config);
 
-// « Page publique » ne veut pas dire « publique en toutes circonstances ».
-//
-// En mode OIDC désactivé (installation mono-tenant historique), l'instance
-// ENTIÈRE est privée : allowlist IP + Basic Auth. Une page qui n'appellerait pas
-// AuthGuard::protect() y percerait l'allowlist d'un auto-hébergé — une régression
-// de sécurité silencieuse, dans le sens le plus grave. On ne devient réellement
-// public qu'en mode OIDC, où l'inscription est ouverte par construction ; et même
-// là, l'allowlist IP éventuelle continue de s'appliquer (cf. dashboard.php).
-if ($dbError === null) {
+    // Une instance mono-tenant exige l'authentification web. En mode OIDC,
+    // l'allowlist IP continue de s'appliquer avant la publication des agrégats.
     if (AuthGuard::isOidcEnabled($config)) {
         WebAccessGuard::enforceIp($config['web_security'] ?? []);
     } else {
         AuthGuard::protect($config);
-    }
-}
-
-try {
-    if ($dbError !== null) {
-        throw new \RuntimeException($dbError);
     }
 
     $pdo   = (new Database($config['database']))->pdo();
@@ -179,7 +164,11 @@ try {
         }
     }
 } catch (\Throwable $e) {
-    $dbError = $e->getMessage();
+    ServerError::log($e, 'stats');
+    $statsUnavailable = true;
+    if ($config === []) {
+        SecurityHeaders::send();
+    }
 }
 
 // Repli : View non localisée si le chargement a échoué avant LocaleContext.
@@ -204,7 +193,7 @@ $view ??= ViewFactory::create(
 // pays, et son contenu se recompose à chaque fois qu'un pays franchit le seuil.
 $description = $view->t('seo.description.stats');
 $isResidual  = $countryDetail !== null && $countryDetail['is_other'];
-if ($dbError !== null || $isResidual || ($countryDetail === null && $requestedCountry !== '')) {
+if ($statsUnavailable || $isResidual || ($countryDetail === null && $requestedCountry !== '')) {
     $meta = PageMeta::hidden($config, $description);
 } else {
     $meta = PageMeta::indexable(
@@ -217,7 +206,7 @@ if ($dbError !== null || $isResidual || ($countryDetail === null && $requestedCo
 }
 
 echo $view->render('stats', [
-    'dbError'       => $dbError,
+    'statsUnavailable' => $statsUnavailable,
     'overview'      => $overview,
     'overall'       => $overall,
     'countries'     => $countries,

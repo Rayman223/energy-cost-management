@@ -71,7 +71,7 @@ final class StatsCountryFilterTest extends TestCase
         $view  = ViewFactory::create(\dirname(__DIR__, 3) . '/app/templates', 'fr');
 
         return $view->render('stats', [
-            'dbError'          => null,
+            'statsUnavailable' => false,
             'overview'         => $stats->publicOverview(),
             'overall'          => $stats->overallSummary(),
             'countries'        => $stats->publishedCountries(),
@@ -174,7 +174,7 @@ final class StatsCountryFilterTest extends TestCase
         $view  = ViewFactory::create(\dirname(__DIR__, 3) . '/app/templates', 'fr');
 
         $html = $view->render('stats', [
-            'dbError'          => null,
+            'statsUnavailable' => false,
             'overview'         => $stats->publicOverview(),
             'overall'          => $stats->overallSummary(),
             'countries'        => $stats->publishedCountries(),

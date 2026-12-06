@@ -22,6 +22,7 @@ use App\Service\DashboardCardsService;
 use App\Service\StatisticsService;
 use App\Service\TariffCalculatorService;
 use App\Http\SecurityHeaders;
+use App\Http\ServerError;
 use App\I18n\Locale;
 use App\Security\AuthGuard;
 use App\Security\AuthSession;
@@ -34,14 +35,21 @@ use App\Support\DynamicPricing;
 use App\Support\LocaleContext;
 use App\View\ViewFactory;
 
-// Bootstrap — dégradation gracieuse si la base est indisponible.
-$config       = [];
+try {
+    $config = require __DIR__ . '/../bootstrap.php';
+} catch (\Throwable $e) {
+    ServerError::sendUnavailable($e, 'dashboard/bootstrap');
+
+    return;
+}
+
+// Dégradation gracieuse si les données du tableau de bord sont indisponibles.
 $view         = null;
 $isAdmin      = false;
 $oidcEnabled  = false;
 $currency     = 'EUR';
 $timezone     = 'UTC';
-$dbError      = null;
+$dashboardUnavailable = false;
 $deltas       = null;
 $cards        = [];
 $cost         = null;
@@ -49,8 +57,6 @@ $gasCostData  = null;
 $gasLatest    = null;
 $waterLatest  = null;
 $waterCostData = null;
-
-require_once __DIR__ . '/../../vendor/autoload.php';
 
 // Mois courant en UTC, dérivé d'un instant unique : les fenêtres de comparaison
 // (DashboardCardsService) et les deltas mensuels (ElectricityReadingRepository)
@@ -64,16 +70,8 @@ $gasInitMonth   = $currentMonth;
 $waterInitYear  = $currentYear;
 $waterInitMonth = $currentMonth;
 
-// Bootstrap isolé : une configuration injoignable dégrade vers le dashboard en
-// erreur (bloc try ci-dessous) plutôt que de provoquer un fatal.
-try {
-    $config = require __DIR__ . '/../bootstrap.php';
-} catch (\Throwable $e) {
-    $dbError = $e->getMessage();
-}
-
 // Après le bootstrap : la CSP dépend de la configuration (publicité #185 ⇒
-// origines Google autorisées). Config injoignable ⇒ $config vide ⇒ CSP stricte.
+// origines Google autorisées).
 // Toujours avant toute sortie, y compris le rendu de la page d'accueil publique.
 SecurityHeaders::send($config);
 
@@ -82,7 +80,7 @@ SecurityHeaders::send($config);
 // HORS du try de chargement des données : une erreur de rendu ici doit échouer
 // en 500 (fail-closed), jamais retomber sur le rendu du dashboard authentifié
 // (qui contournerait AuthGuard). En Basic Auth / OIDC désactivé, on n'y entre pas.
-if ($dbError === null && AuthGuard::isOidcEnabled($config)) {
+if (AuthGuard::isOidcEnabled($config)) {
     WebAccessGuard::enforceIp($config['web_security'] ?? []); // allowlist IP avant tout démarrage de session
     if (AuthSession::userId() === null) {
         $locale  = Locale::resolve($config, null);
@@ -98,7 +96,7 @@ if ($dbError === null && AuthGuard::isOidcEnabled($config)) {
                 new StatisticsRepository((new Database($config['database']))->pdo()),
             ))->coverage();
         } catch (\Throwable $e) {
-            $coverage = null;
+            ServerError::log($e, 'dashboard/coverage');
         }
 
         echo $landing->render('welcome', [
@@ -224,13 +222,14 @@ try {
     }
     $waterCostData = $costSvc->estimateMonthWater($waterInitYear, $waterInitMonth);
 } catch (\Throwable $e) {
-    $dbError = $e->getMessage();
+    ServerError::log($e, 'dashboard/data');
+    $dashboardUnavailable = true;
 }
 
 $view ??= ViewFactory::create(__DIR__ . '/../templates', Locale::resolve($config, null), (string) ($config['i18n']['default_locale'] ?? 'fr'));
 
 echo $view->render('dashboard', [
-    'dbError'      => $dbError,
+    'dashboardUnavailable' => $dashboardUnavailable,
     'deltas'       => $deltas,
     'cards'        => $cards,
     'cost'         => $cost,
