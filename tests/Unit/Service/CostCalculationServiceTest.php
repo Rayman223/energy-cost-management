@@ -10,6 +10,7 @@ use App\Domain\TariffLine;
 use App\Service\CostCalculationService;
 use App\Service\TariffCalculatorService;
 use DateTimeImmutable;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Fake\FakeDynamicPriceRepository;
 use Tests\Fake\FakeGasReadingRepository;
@@ -194,6 +195,47 @@ final class CostCalculationServiceTest extends TestCase
         // 100 × 0.10 + 50 × 0.08 + 5 € d'abonnement = 19.00 € pour 150 kWh prélevés.
         self::assertEqualsWithDelta(19.0, $r['cost']['total'], 0.0001);
         self::assertEqualsWithDelta(19.0 / 150.0, $r['cost']['net_cost_per_kwh'], 0.000001);
+        self::assertSame(['t1' => 0.133333, 't2' => 0.113333], $r['cost']['net_cost_per_kwh_by_register']);
+    }
+
+    /** @return iterable<string, array{?float, float, float, ?array{t1: ?float, t2: ?float}}> */
+    public static function monthlyRegisterRateCases(): iterable
+    {
+        yield 'tarif unique avec deux registres et crédit T2' => [null, 100.0, 50.0, null];
+        yield 'distribution bihoraire avec crédit T2' => [0.07, 100.0, 50.0, ['t1' => 0.24, 't2' => 0.28]];
+        yield 'distribution T2 gratuite' => [0.0, 100.0, 50.0, ['t1' => 0.24, 't2' => 0.21]];
+        yield 'absence de prélèvement T2' => [0.07, 100.0, 0.0, ['t1' => 0.29, 't2' => null]];
+        yield 'absence de prélèvement T1' => [0.07, 0.0, 50.0, ['t1' => null, 't2' => 0.48]];
+        yield 'aucun prélèvement' => [0.07, 0.0, 0.0, ['t1' => null, 't2' => null]];
+    }
+
+    /** @param ?array{t1: ?float, t2: ?float} $expected */
+    #[DataProvider('monthlyRegisterRateCases')]
+    public function testMonthlyRatesFollowTheBilledImportComponents(?float $offPeakDistribution, float $kwhT1, float $kwhT2, ?array $expected): void
+    {
+        $lines = [
+            'energy_simple' => new TariffLine('energy_simple', 0.11, ComponentKind::EnergyFlat),
+            'subscription' => new TariffLine('subscription', 15.0, ComponentKind::FixedMonthly),
+            'injection_t2' => new TariffLine('injection_t2', 0.10, ComponentKind::InjectionT2),
+        ];
+        if ($offPeakDistribution !== null) {
+            $lines['distribution_t1'] = new TariffLine('distribution_t1', 0.03, ComponentKind::PerKwhT1);
+            $lines['distribution_t2'] = new TariffLine('distribution_t2', $offPeakDistribution, ComponentKind::PerKwhT2);
+        }
+        $grid = new TariffGrid(1, 'electricity', 'Test', new DateTimeImmutable('2026-01-01'), null, $lines);
+        $deltas = ['prelev_jour' => $kwhT1, 'prelev_nuit' => $kwhT2] + $this->electricityDeltas();
+        $cost = $this->makeService(
+            new FakeLegacyDailyRepository(monthlyDeltasForMonth: $deltas),
+            new FakeTariffRepository(grid: $grid),
+            new FakeGasReadingRepository(),
+        )->estimateMonthElectricity(2026, 6)['cost'];
+
+        if ($expected === null) {
+            self::assertArrayNotHasKey('net_cost_per_kwh_by_register', $cost);
+            return;
+        }
+
+        self::assertSame($expected, $cost['net_cost_per_kwh_by_register']);
     }
 
     public function testMonthElectricityUnavailableWhenNoData(): void
@@ -1411,6 +1453,7 @@ final class CostCalculationServiceTest extends TestCase
         // B : 50 kWh T1 × 0,20 + 25 kWh T2 × 0,16 = 14,00 €
         // Abonnement : 1 mois sur la période, réparti 0,5 + 0,5 → 5,00 € une seule fois.
         self::assertEqualsWithDelta(26.0, $r['cost']['total'], 0.01);
+        self::assertSame(['t1' => 0.183333, 't2' => 0.153333], $r['cost']['net_cost_per_kwh_by_register']);
     }
 
     /** L'abonnement mensuel reste facturé UNE fois quand la période est découpée. */

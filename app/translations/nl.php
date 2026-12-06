@@ -490,6 +490,10 @@ return [
     // (munteenheid + locale van het profiel).
     'dash.total.net_per_kwh'      => 'ofwel {rate} alles inbegrepen',
     'dash.total.net_per_kwh_hint' => 'Totaal incl. btw zonder injectievergoeding ÷ afgenomen kWh',
+    'dash.total.register_rate_t1' => 'Piekuren (T1) · {rate}',
+    'dash.total.register_rate_t2' => 'Daluren (T2) · {rate}',
+    'dash.total.register_rate_hint' => 'Gemiddelde kosten incl. btw en een aandeel in de vaste kosten, zonder injectievergoeding.',
+    'dash.total.register_rate_indexed_hint' => 'De geïndexeerde energiekosten worden naar verhouding van de afgenomen kWh verdeeld.',
 
     'dash.dynamic.group'          => 'Dynamisch tarief (day-ahead)',
     'dash.dynamic.simulation_title' => 'Wat als ik een dynamisch tarief had?',

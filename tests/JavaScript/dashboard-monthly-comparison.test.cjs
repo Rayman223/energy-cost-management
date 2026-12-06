@@ -12,14 +12,26 @@ const boundary = source.indexOf('// ── Récapitulatif annuel');
 assert.ok(boundary > 0);
 const electricitySource = source.slice(0, boundary);
 
-function render(locale, weighting = 'standard_profile', comparison = {}, energyAmount = 2.16, contractOverrides = {}) {
+function runElectricityDashboard(locale, data, fetchMonth, currency = 'EUR') {
   const catalog = JSON.parse(execFileSync('php', ['-r',
     'echo json_encode(require $argv[1]);', resolve(root, `app/translations/${locale}.php`),
   ], { encoding: 'utf8' }));
   const nodes = new Map();
   for (const id of ['cost-content', 'nav-label', 'nav-prev', 'nav-next']) {
-    nodes.set(id, { innerHTML: '', style: {}, addEventListener() {} });
+    nodes.set(id, { innerHTML: '', style: {}, addEventListener(event, listener) { this[event] = listener; } });
   }
+  vm.runInNewContext(electricitySource, {
+    document: { getElementById: id => nodes.get(id) || null },
+    fetch: fetchMonth,
+    window: {
+      APP_LOCALE: locale, APP_CURRENCY: currency, __I18N__: catalog,
+      __INIT_COST__: data, __INIT_YEAR__: 2026, __INIT_MONTH__: 6,
+    },
+  });
+  return { nodes, catalog };
+}
+
+function render(locale, weighting = 'standard_profile', comparison = {}, energyAmount = 2.16, contractOverrides = {}) {
   const data = {
     available: true, days: 1, dynamic_days: 1, resolution: 'monthly',
     tariff_name: 'Belpex', load_weighting: weighting, monthly_partial: true,
@@ -40,19 +52,41 @@ function render(locale, weighting = 'standard_profile', comparison = {}, energyA
     },
     ...contractOverrides,
   };
-  const context = {
-    document: { getElementById: id => nodes.get(id) || null },
-    window: {
-      APP_LOCALE: locale, __I18N__: catalog,
-      __INIT_COST__: data, __INIT_YEAR__: 2026, __INIT_MONTH__: 6,
-    },
-  };
-  vm.runInNewContext(electricitySource, context);
+  const { nodes, catalog } = runElectricityDashboard(locale, data);
   const html = nodes.get('cost-content').innerHTML;
   const split = html.indexOf('<details class="dynamic-simulation');
   assert.ok(split > 0, 'Le comparatif doit être une simulation repliée');
   return { contract: html.slice(0, split), simulation: html.slice(split), catalog };
 }
+
+test('Les prix par plage suivent le mois affiché et conservent le prix global', async () => {
+  const commonCost = { total: 32, net_cost_per_kwh: 0.32, lines: [] };
+  const { nodes, catalog } = runElectricityDashboard('en', {
+    available: true, days: 15,
+    cost: { ...commonCost, net_cost_per_kwh_by_register: { t1: 0.32, t2: null }, register_costs_prorated: true },
+  }, async url => {
+    assert.equal(url, 'api?action=month_cost&year=2026&month=5');
+    return { json: async () => ({ available: true, days: 31, cost: commonCost }) };
+  }, 'CHF');
+  const content = nodes.get('cost-content');
+  const global = 'i.e. 0.3200 CHF/kWh all-in';
+  const t1 = 'Peak (T1) · 0.3200 CHF/kWh';
+  const t2 = 'Off-peak (T2) · —';
+  assert.ok(content.innerHTML.includes(global));
+  assert.ok(content.innerHTML.indexOf(t1) > content.innerHTML.indexOf(global));
+  assert.ok(content.innerHTML.indexOf(t2) > content.innerHTML.indexOf(t1));
+  assert.ok(content.innerHTML.includes(catalog['dash.total.register_rate_indexed_hint']));
+
+  nodes.get('nav-prev').click();
+  await new Promise(setImmediate);
+  assert.ok(content.innerHTML.includes(global));
+  assert.ok(!content.innerHTML.includes(t1));
+  assert.ok(!content.innerHTML.includes(t2));
+
+  nodes.get('nav-next').click();
+  assert.ok(content.innerHTML.includes(t1));
+  assert.ok(content.innerHTML.includes(t2));
+});
 
 for (const locale of ['fr', 'en', 'de', 'nl']) {
   test(`${locale}: RLP et mois provisoire auprès du variable, résolution auprès de la simulation`, () => {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use App\Domain\ComponentKind;
 use App\Domain\LoadWeighting;
 use App\Domain\MonthlyIndexedPrice;
 use App\Domain\SpotFormula;
@@ -137,7 +138,7 @@ final class CostCalculationService
             return self::unavailable('No active electricity tariff configured', 'dash.reason.no_tariff_electricity');
         }
 
-        return self::withGap($this->buildElectricityResponse($deltas, $coverage->segments, $days), $coverage);
+        return $this->buildMonthlyElectricityResponse($deltas, $coverage, $days);
     }
 
     /**
@@ -165,7 +166,7 @@ final class CostCalculationService
             );
         }
 
-        return self::withGap($this->buildElectricityResponse($deltas, $coverage->segments, $days), $coverage);
+        return $this->buildMonthlyElectricityResponse($deltas, $coverage, $days);
     }
 
     /**
@@ -1228,6 +1229,35 @@ final class CostCalculationService
         }
 
         return count($segments) - 1;
+    }
+
+    /**
+     * @param array<string, mixed> $deltas
+     * @return array<string, mixed>
+     */
+    private function buildMonthlyElectricityResponse(array $deltas, TariffCoverage $coverage, int $days): array
+    {
+        $response = self::withGap($this->buildElectricityResponse($deltas, $coverage->segments, $days), $coverage);
+        /** @var array{lines: list<array{kind: string}>, register_costs: array{import_t1: float, import_t2: float, other: float}} $cost */
+        $cost = $response['cost'];
+        $offPeakKinds = [ComponentKind::EnergyT2->value, ComponentKind::PerKwhT2->value];
+        if (array_intersect($offPeakKinds, array_column($cost['lines'], 'kind')) === []) {
+            return $response;
+        }
+
+        $kwhT1 = (float) ($deltas['prelev_jour'] ?? 0.0);
+        $kwhT2 = (float) ($deltas['prelev_nuit'] ?? 0.0);
+        $totalKwh = $kwhT1 + $kwhT2;
+        $amounts = $cost['register_costs'];
+        // Répartir les frais fixes du mois sur tous ses kWh, même si une
+        // sous-période a facturé un abonnement sans prélèvement.
+        $fixedPerKwh = $totalKwh > 0.0 ? $amounts['other'] / $totalKwh : 0.0;
+        $response['cost'] = $cost + ['net_cost_per_kwh_by_register' => [
+            't1' => $kwhT1 > 0.0 ? round($amounts['import_t1'] / $kwhT1 + $fixedPerKwh, 6) : null,
+            't2' => $kwhT2 > 0.0 ? round($amounts['import_t2'] / $kwhT2 + $fixedPerKwh, 6) : null,
+        ]];
+
+        return $response;
     }
 
     /**

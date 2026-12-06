@@ -139,6 +139,11 @@ final class CostCalculationMixedPricingModeTest extends TestCase
         // Sous-périodes rendues dans l'ordre chronologique, chacune avec son mode.
         self::assertSame(['fixed', 'dynamic_hourly'], array_column($r['pricing_modes'], 'mode'));
         self::assertSame([15, 14], array_column($r['pricing_modes'], 'days'));
+
+        $rates = $r['cost']['net_cost_per_kwh_by_register'];
+        self::assertTrue($r['cost']['register_costs_prorated']);
+        self::assertGreaterThan($rates['t2'], $rates['t1']);
+        self::assertEqualsWithDelta($r['cost']['net_cost_per_kwh'], (2 * $rates['t1'] + $rates['t2']) / 3, 0.00005);
     }
 
     /**
