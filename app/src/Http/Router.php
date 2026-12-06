@@ -55,7 +55,7 @@ final class Router
             // chacun des quatre contrôleurs d'écriture.
             return JsonResponse::error($e->getMessage(), 422);
         } catch (\Throwable $e) {
-            return JsonResponse::error($e->getMessage(), 500);
+            return ServerError::json($e, 'api/dispatch', 500);
         }
     }
 }

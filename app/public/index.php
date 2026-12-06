@@ -11,8 +11,8 @@ declare(strict_types=1);
  * ou `php -S … app/public/index.php` en dev), qui dispatche vers le script de page
  * correspondant dans `app/routes/`.
  *
- * Volontairement sans dépendance au namespace `App\` : le routage doit fonctionner
- * même si le bootstrap applicatif échoue. Chaque page requise s'auto-amorce.
+ * Le routage et ses replis doivent fonctionner même si le bootstrap applicatif
+ * échoue. Chaque page requise s'auto-amorce.
  */
 
 // ── Serveur intégré PHP (`php -S`) : servir les fichiers existants tels quels ──
@@ -30,6 +30,9 @@ if (PHP_SAPI === 'cli-server') {
         return false;
     }
 }
+
+// Une page web ne doit jamais afficher les diagnostics du moteur PHP.
+ini_set('display_errors', '0');
 
 // ── Préfixe de déploiement (sous-répertoire éventuel) ─────────────────────────
 $scriptName = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
@@ -90,7 +93,7 @@ $routes = [
 
 // En-têtes de sécurité « sûrs » pour les réponses gérées directement par le
 // routeur (redirection 308, 404) — les pages routées posent leur CSP complète
-// via App\Http\SecurityHeaders. Inline pour préserver l'indépendance à `App\`.
+// via App\Http\SecurityHeaders. Ces en-têtes restent disponibles sans Composer.
 $sendSafeHeaders = static function (): void {
     if (headers_sent()) {
         return;
@@ -134,4 +137,20 @@ if ($script === null) {
     exit;
 }
 
-require __DIR__ . '/../routes/' . $script;
+// Ces replis doivent rester disponibles même si Composer ne se charge pas.
+require_once __DIR__ . '/../src/Http/ServerError.php';
+try {
+    require __DIR__ . '/../routes/' . $script;
+} catch (\Throwable $e) {
+    $sendSafeHeaders();
+    if ($path === '/api') {
+        require_once __DIR__ . '/../src/Http/JsonResponse.php';
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        \App\Http\ServerError::json($e, 'api/response', 500)->send();
+
+        return;
+    }
+
+    \App\Http\ServerError::sendText($e, $script, 500);
+}

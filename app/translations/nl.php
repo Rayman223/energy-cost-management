@@ -40,6 +40,7 @@ return [
     'guides.cta_stats'             => 'Benieuwd waar uw huishouden staat? De gemeenschapsstatistieken tonen de gemiddelde kWh-prijs en het jaarverbruik, land per land.',
     'nav.guides'                   => 'Gidsen',
     'error.not_found'             => 'Deze pagina bestaat niet of is verplaatst.',
+    'error.temporary'             => 'De dienst is tijdelijk niet beschikbaar. Probeer het later opnieuw.',
     'nav.dashboard'        => 'Dashboard',
     'nav.tariffs'          => 'Tarieven',
     'nav.account'          => 'Mijn account',
@@ -368,7 +369,6 @@ return [
     'dash.card.battery_savings'   => 'Besparing batterij',
     'dash.card.vs_prev_period' => 'vs zelfde periode vorige maand',
     'dash.card.new'            => 'nieuw deze maand',
-    'dash.db_error_hint'       => 'Controleer {file} en zorg dat de database bereikbaar is.',
 
     // Dashboard — sectietitels per energievorm
     'dash.cost.electricity'    => 'Kostenraming elektriciteit',
@@ -897,7 +897,6 @@ return [
     'nav.stats'                                    => 'Statistieken',
     'stats.title'                                  => 'Statistieken',
     'stats.subtitle'                               => 'Prijzen en verbruik van de gemeenschap',
-    'stats.db_offline'                             => 'Database niet bereikbaar',
     'stats.public_title'                           => 'De gemeenschap',
     // Overzicht alle landen en landkeuze (#85)
     'stats.overall_title'                          => 'Alle landen samen',
