@@ -72,17 +72,29 @@ final class MonthlyIndexedPriceCalculator
         array $profileWeights = [],
         ?string $profileCode = null,
     ): array {
-        $result = [];
+        $months = $this->monthsBetween($from, $to);
+        if ($months === [] || $candidates === []) {
+            return [];
+        }
 
-        foreach ($this->monthsBetween($from, $to) as $month => $window) {
-            $chosen = $this->chooseSeries($month, $window, $candidates);
+        $pricesByCandidate = [];
+        $profileByMonth = $this->valuesByMonth($profileWeights, $months);
+        $loadByMonth = null;
+
+        $result = [];
+        foreach ($months as $month => $window) {
+            $chosen = $this->chooseSeries($month, $window, $candidates, $months, $pricesByCandidate);
             if ($chosen === null) {
                 continue;
             }
 
             [$prices, $source, $resolutionMin, $priceCoverage] = $chosen;
 
-            $weighted = $this->weightedPrice($month, $prices, $resolutionMin, $load, $profileWeights);
+            $weighted = $this->profilePrice($prices, $resolutionMin, $profileByMonth[$month] ?? []);
+            if ($weighted === null) {
+                $loadByMonth ??= $this->loadByMonth($load, $months);
+                $weighted = $this->weightedPrice($prices, $resolutionMin, $loadByMonth[$month] ?? []);
+            }
 
             $result[$month] = new MonthlyIndexedPrice(
                 month: $month,
@@ -150,17 +162,26 @@ final class MonthlyIndexedPriceCalculator
      *
      * @param array{minutes: float, partial: bool} $window
      * @param list<array{source: string, resolution_min: int, prices: array<string, float>}> $candidates
+     * @param array<string, array{minutes: float, partial: bool}> $months
+     * @param array<int, array<string, array<string, float>>> $pricesByCandidate
      * @return ?array{array<string, float>, string, int, float}
      */
-    private function chooseSeries(string $month, array $window, array $candidates): ?array
-    {
-        foreach ($candidates as $candidate) {
+    private function chooseSeries(
+        string $month,
+        array $window,
+        array $candidates,
+        array $months,
+        array &$pricesByCandidate,
+    ): ?array {
+        foreach ($candidates as $index => $candidate) {
             $resolution = $candidate['resolution_min'];
             if ($resolution <= 0) {
                 continue;
             }
 
-            $prices = $this->pricesOfMonth($month, $candidate['prices']);
+            // N'indexer une série de secours que si un mois en a besoin.
+            $pricesByCandidate[$index] ??= $this->valuesByMonth($candidate['prices'], $months);
+            $prices = $pricesByCandidate[$index][$month] ?? [];
             if ($prices === []) {
                 continue;
             }
@@ -177,30 +198,36 @@ final class MonthlyIndexedPriceCalculator
     }
 
     /**
-     * Cascade de pondération, appliquée au mois : profil standard → courbe réelle →
-     * baseload. Chaque niveau n'est retenu que si ses poids recouvrent effectivement
-     * des créneaux cotés ; sinon le suivant prend la main.
+     * Le profil standard est prioritaire s'il recouvre des cotations.
      *
      * @param array<string, float> $prices
-     * @param list<array{slot: string, import_kwh: float, measurement_resolution_min: int|null}> $load
      * @param array<string, float> $profileWeights
-     * @return array{price: float, weighting: LoadWeighting, coverage_pct: float}
+     * @return ?array{price: float, weighting: LoadWeighting, coverage_pct: float}
      */
-    private function weightedPrice(string $month, array $prices, int $resolutionMin, array $load, array $profileWeights): array
+    private function profilePrice(array $prices, int $resolutionMin, array $profileWeights): ?array
     {
-        $monthProfile = $this->alignWeights($this->pricesOfMonth($month, $profileWeights), $resolutionMin);
-        if ($monthProfile !== []) {
-            $price = $this->average($prices, $monthProfile);
-            if ($price !== null) {
-                return [
-                    'price'        => $price,
-                    'weighting'    => LoadWeighting::StandardProfile,
-                    'coverage_pct' => min(100.0, count(array_intersect_key($monthProfile, $prices)) / count($prices) * 100.0),
-                ];
-            }
+        $monthProfile = $this->alignWeights($profileWeights, $resolutionMin);
+        $price = $this->average($prices, $monthProfile);
+        if ($price === null) {
+            return null;
         }
 
-        $monthLoad  = array_values(array_filter($load, static fn (array $r): bool => str_starts_with($r['slot'], $month)));
+        return [
+            'price'        => $price,
+            'weighting'    => LoadWeighting::StandardProfile,
+            'coverage_pct' => min(100.0, count(array_intersect_key($monthProfile, $prices)) / count($prices) * 100.0),
+        ];
+    }
+
+    /**
+     * Sans profil exploitable, préférer la courbe réelle au baseload.
+     *
+     * @param array<string, float> $prices
+     * @param list<array{slot: string, import_kwh: float, measurement_resolution_min: int|null}> $monthLoad
+     * @return array{price: float, weighting: LoadWeighting, coverage_pct: float}
+     */
+    private function weightedPrice(array $prices, int $resolutionMin, array $monthLoad): array
+    {
         $totalKwh   = array_sum(array_column($monthLoad, 'import_kwh'));
         $measured = array_filter($monthLoad, static fn (array $r): bool =>
             $r['measurement_resolution_min'] !== null && $r['measurement_resolution_min'] <= $resolutionMin
@@ -285,15 +312,56 @@ final class MonthlyIndexedPriceCalculator
     }
 
     /**
-     * @param array<string, float> $values
-     * @return array<string, float>
+     * @param list<array{slot: string, import_kwh: float, measurement_resolution_min: int|null}> $load
+     * @param array<string, array{minutes: float, partial: bool}> $months
+     * @return array<string, list<array{slot: string, import_kwh: float, measurement_resolution_min: int|null}>>
      */
-    private function pricesOfMonth(string $month, array $values): array
+    private function loadByMonth(array $load, array $months): array
     {
+        if (count($months) === 1) {
+            $month = array_key_first($months);
+
+            return [$month => array_values(array_filter(
+                $load,
+                static fn (array $row): bool => str_starts_with($row['slot'], $month),
+            ))];
+        }
+
+        $out = [];
+        foreach ($load as $row) {
+            $month = substr($row['slot'], 0, 7);
+            if (isset($months[$month])) {
+                $out[$month][] = $row;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param array<string, float> $values
+     * @param array<string, array{minutes: float, partial: bool}> $months
+     * @return array<string, array<string, float>>
+     */
+    private function valuesByMonth(array $values, array $months): array
+    {
+        if (count($months) === 1) {
+            $month = array_key_first($months);
+            $out = [];
+            foreach ($values as $slot => $value) {
+                if (str_starts_with($slot, $month)) {
+                    $out[$slot] = $value;
+                }
+            }
+
+            return [$month => $out];
+        }
+
         $out = [];
         foreach ($values as $slot => $value) {
-            if (str_starts_with($slot, $month)) {
-                $out[$slot] = $value;
+            $month = substr($slot, 0, 7);
+            if (isset($months[$month])) {
+                $out[$month][$slot] = $value;
             }
         }
 
