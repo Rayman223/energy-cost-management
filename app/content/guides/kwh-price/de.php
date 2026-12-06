@@ -13,6 +13,13 @@ return [
     'intro'       => 'Der Preis, den ein Anbieter bewirbt, ist nur ein Teil dessen, was Sie zahlen. Eine abgerechnete Kilowattstunde besteht aus vier getrennten Bausteinen, und nur einer davon steht wirklich im Wettbewerb. Sie auseinanderzuhalten verändert, wie man zwei Angebote vergleicht.',
     'sections'    => [
         [
+            'h' => 'Die Beträge auf Ihrer Stromrechnung finden',
+            'p' => [
+                'Verwenden Sie den abgerechneten Netzbezug in kWh und den Gesamtbetrag für Strom inklusive Mehrwertsteuer aus demselben Zeitraum. Addieren Sie die kWh, falls die Rechnung mehrere Bezugsregister ausweist.',
+                'Berücksichtigen Sie Energiepreis, Grundgebühr, Netzentgelte, Abgaben und Mehrwertsteuer. Verwenden Sie die Summe vor Abzug der Abschläge. Einspeisevergütungen und andere Leistungen bleiben außen vor.',
+            ],
+        ],
+        [
             'h' => 'Die vier Bestandteile einer kWh',
             'p' => [
                 'Auf einer europäischen Strom- oder Gasrechnung gliedert sich der Betrag fast immer gleich, auch wenn die Bezeichnungen sich von Land zu Land und von Anbieter zu Anbieter unterscheiden.',

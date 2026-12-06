@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * Index des guides (#85) : porte d'entrée éditoriale du site, et point de
  * maillage entre la landing, `/stats` et chaque guide.
@@ -37,7 +39,7 @@
   <div class="guide-list">
     <?php foreach ($guides as $guide): ?>
     <article class="guide-card">
-      <h2><a href="<?= $this->e($this->url('guides/' . $guide['slug'])) ?>"><?= $this->e($guide['title']) ?></a></h2>
+      <h2><a href="<?= $this->e($this->localizedUrl('guides/' . $guide['slug'])) ?>"><?= $this->e($guide['title']) ?></a></h2>
       <p><?= $this->e($guide['description']) ?></p>
     </article>
     <?php endforeach; ?>
