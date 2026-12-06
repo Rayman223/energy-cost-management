@@ -9,9 +9,26 @@ declare(strict_types=1);
 
 return [
     'title'       => 'Comprendre le prix du kWh',
-    'description' => 'Ce que vous payez vraiment pour un kilowattheure : énergie, réseau, taxes et TVA. De quoi lire sa facture et comparer deux offres sans se tromper.',
+    'description' => 'Calculez le coût réel de votre kWh sur une facture belge, TVA comprise. Un exemple distingue le prix de l’énergie des frais fixes, du réseau et des taxes.',
     'intro'       => 'Le prix affiché par un fournisseur ne représente qu\'une partie de ce que vous payez. Un kilowattheure facturé se compose de quatre briques distinctes, dont une seule relève réellement de la concurrence. Savoir les distinguer change la façon de comparer deux offres.',
     'sections'    => [
+        [
+            'h' => 'Lire un décompte belge d’électricité',
+            'p' => [
+                'Prenez le décompte annuel ou la facture de clôture. Relevez les kWh d’électricité prélevés sur le réseau et le total TTC de la fourniture d’électricité sur les mêmes dates. Si la facture distingue plusieurs registres de prélèvement, additionnez leurs kWh.',
+                'Voici un décompte fictif pour un foyer belge qui a prélevé 3 500 kWh pendant la période. Les montants servent à illustrer le calcul.',
+                'La ligne d’énergie consommée représente 420 € ÷ 3 500 kWh, soit 0,120 €/kWh HT. Le coût complet inclut aussi les frais fixes, le réseau, les taxes et la TVA. Il atteint ici 1 060 € ÷ 3 500 kWh, soit environ 0,303 €/kWh TTC.',
+                'Si le foyer a versé 900 € d’acomptes, le solde à payer est de 160 €. Pour le calcul, utilisez les 1 060 € TTC de la période. Écartez les frais de rappel, les autres services et le gaz s’il figure sur la même facture. Si un crédit d’injection solaire a déjà été déduit, ajoutez-le au total pour retrouver le coût du prélèvement.',
+            ],
+            'ul' => [
+                'Énergie consommée (part variable) — 420 € HT',
+                'Redevance fixe du fournisseur — 60 € HT',
+                'Transport et distribution — 350 € HT',
+                'Taxes et redevances hors TVA — 170 €',
+                'TVA indiquée sur le décompte — 60 €',
+                'Total électricité avant acomptes — 1 060 € TTC',
+            ],
+        ],
         [
             'h' => 'Les quatre composantes d\'un kWh',
             'p' => [
@@ -21,7 +38,7 @@ return [
                 'L\'énergie : le coût d\'achat de l\'électricité ou du gaz, plus la marge du fournisseur. C\'est la seule partie sur laquelle jouer en changeant de contrat.',
                 'Le réseau : l\'acheminement jusqu\'à chez vous, transport puis distribution. Le tarif est réglementé et dépend de votre zone géographique, pas de votre fournisseur.',
                 'Les taxes et redevances : contributions diverses, souvent affectées à des politiques publiques (énergies renouvelables, cohésion sociale, éclairage communal).',
-                'La TVA : appliquée sur l\'ensemble des trois postes précédents, y compris sur les autres taxes.',
+                'La TVA correspond au montant que le fournisseur applique aux postes qui y sont soumis. Reprenez le montant indiqué sur le décompte.',
             ],
         ],
         [

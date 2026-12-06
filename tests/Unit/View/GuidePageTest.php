@@ -71,18 +71,66 @@ final class GuidePageTest extends TestCase
         self::assertStringContainsString(htmlspecialchars($guide['description'], ENT_QUOTES), $html);
     }
 
-    public function testAGuideLinksToStatsAndToTheOtherGuides(): void
+    public function testGuidesLinkToTheCanonicalPathsInTheRenderedLocale(): void
     {
-        // Un guide qui ne mène nulle part ne sert ni au lecteur ni au crawl.
-        $html = (string) GuidePage::render($this->config(), 'kwh-price');
+        $_SERVER['SCRIPT_NAME'] = '/energy/index.php';
 
-        self::assertStringContainsString('href="/stats"', $html);
-        foreach (GuideContent::SLUGS as $slug) {
-            if ($slug === 'kwh-price') {
-                continue;
+        foreach (['fr', 'nl', 'en', 'de'] as $locale) {
+            $_GET['lang'] = $locale;
+            $index = GuidePage::index($this->config());
+            self::assertStringContainsString('href="/energy/"', $index);
+            self::assertStringNotContainsString('href="/energy/?lang=', $index);
+            self::assertStringNotContainsString('href="/energy/stats?lang=', $index);
+            foreach (GuideContent::SLUGS as $slug) {
+                self::assertStringContainsString('href="/energy/guides/' . $slug . '?lang=' . $locale . '"', $index);
+                $html = (string) GuidePage::render($this->config(), $slug);
+                self::assertStringContainsString('href="/energy/guides?lang=' . $locale . '"', $html);
+                self::assertStringContainsString('href="/energy/stats"', $html);
+                self::assertStringContainsString('href="/energy/"', $html);
+                self::assertStringNotContainsString('href="/energy/stats?lang=', $html);
+                self::assertStringNotContainsString('href="/energy/?lang=', $html);
+
+                foreach (array_diff(GuideContent::SLUGS, [$slug]) as $relatedSlug) {
+                    self::assertStringContainsString(
+                        'href="/energy/guides/' . $relatedSlug . '?lang=' . $locale . '"',
+                        $html,
+                    );
+                    self::assertStringNotContainsString('href="/energy/guides/' . $relatedSlug . '"', $html);
+                }
             }
-            self::assertStringContainsString('href="/guides/' . $slug . '"', $html);
         }
+    }
+
+    public function testOnlyTheKwhGuideRendersTheCalculator(): void
+    {
+        foreach (['fr', 'nl', 'en', 'de'] as $locale) {
+            $_GET['lang'] = $locale;
+            $html = (string) GuidePage::render($this->config(), 'kwh-price');
+
+            self::assertStringContainsString('id="kwh-calculator-title"', $html);
+            self::assertStringContainsString('href="/login?lang=' . $locale . '"', $html);
+            self::assertStringContainsString('kwh-calculator.js', $html);
+            self::assertSame(2, substr_count($html, 'aria-describedby="kwh-number-format"'));
+            $price = $locale === 'en' || !class_exists(\NumberFormatter::class) ? '0.303' : '0,303';
+            self::assertMatchesRegularExpression('/3500 kWh = [^<]*' . preg_quote($price, '/') . '/', $html);
+            self::assertStringNotContainsString('{total}', $html);
+
+            foreach (['meter-reading', 'fixed-vs-dynamic'] as $slug) {
+                $otherGuide = (string) GuidePage::render($this->config(), $slug);
+                self::assertStringNotContainsString('id="kwh-calculator"', $otherGuide);
+                self::assertStringNotContainsString('kwh-calculator.js', $otherGuide);
+            }
+        }
+    }
+
+    public function testAdScriptsAreKeptOutOfTheCalculatorDocument(): void
+    {
+        $config = $this->config();
+        $config['adsense'] = ['enabled' => true, 'client_id' => 'ca-pub-1234567890123456'];
+
+        self::assertStringNotContainsString('adsbygoogle.js', (string) GuidePage::render($config, 'kwh-price'));
+        self::assertStringContainsString('adsbygoogle.js', (string) GuidePage::render($config, 'meter-reading'));
+        self::assertStringContainsString('adsbygoogle.js', GuidePage::index($config));
     }
 
     public function testUnknownSlugRendersNothing(): void
@@ -95,7 +143,7 @@ final class GuidePageTest extends TestCase
         $html = GuidePage::index($this->config());
 
         foreach (GuideContent::SLUGS as $slug) {
-            self::assertStringContainsString('href="/guides/' . $slug . '"', $html);
+            self::assertStringContainsString('href="/guides/' . $slug . '?lang=fr"', $html);
         }
         self::assertStringContainsString(
             '<link rel="canonical" href="https://energy-cost.eu/guides?lang=fr">',

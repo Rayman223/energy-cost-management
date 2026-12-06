@@ -120,7 +120,8 @@ error or sign-in pages (program policy: no ads on pages without content).
 Enabling advertising **widens the Content-Security-Policy**: Google's ad and
 consent origins are allowed, and `style-src` gains `'unsafe-inline'` because Auto
 ads and the CMP inject their own inline styles. `script-src` never allows inline
-code. Turning `adsense.enabled` back to `false` restores the strict policy — see
+code. The kWh guide uses the strict policy so its bill fields are handled by
+first-party scripts. Turning `adsense.enabled` back to `false` restores the strict policy — see
 `App\Http\SecurityHeaders`.
 
 ---
@@ -359,6 +360,19 @@ curl -s https://example.tld/sitemap.xml | head
 the configured canonical URL, the locales in `i18n.available`, and — for the
 `/stats?country=…` entries — the countries whose aggregates actually clear the
 anonymity threshold.
+
+To measure how the Belgian guides perform, use the domain property after
+deployment. Inspect the live version and Google-selected canonical of the
+French and Dutch variants of the homepage, `/guides/kwh-price` and
+`/guides/fixed-vs-dynamic`, with `?lang=fr` or `?lang=nl`.
+
+In **Performance → Search results**, export the 28 days before deployment and
+compare with the first 28 complete days after deployment. Use the same non-brand
+query filter for both periods, excluding the site name, domain and brand
+variants. Record impressions, clicks and leading queries by canonical page URL
+(for the language) and by country. Search Console omits some anonymized queries.
+If production already measures the journey, record guide views, completed
+calculations and app-link clicks by language for the same periods.
 
 ### 8.4 `ads.txt` (AdSense only)
 

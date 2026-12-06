@@ -204,6 +204,7 @@ final class CostCalculationServiceTest extends TestCase
         yield 'tarif unique avec deux registres et crédit T2' => [null, 100.0, 50.0, null];
         yield 'distribution bihoraire avec crédit T2' => [0.07, 100.0, 50.0, ['t1' => 0.24, 't2' => 0.28]];
         yield 'distribution T2 gratuite' => [0.0, 100.0, 50.0, ['t1' => 0.24, 't2' => 0.21]];
+        yield 'un seul Wh en T2' => [0.07, 200.0, 0.001, ['t1' => 0.215, 't2' => 0.255]];
         yield 'absence de prélèvement T2' => [0.07, 100.0, 0.0, ['t1' => 0.29, 't2' => null]];
         yield 'absence de prélèvement T1' => [0.07, 0.0, 50.0, ['t1' => null, 't2' => 0.48]];
         yield 'aucun prélèvement' => [0.07, 0.0, 0.0, ['t1' => null, 't2' => null]];

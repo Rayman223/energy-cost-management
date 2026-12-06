@@ -9,9 +9,26 @@ declare(strict_types=1);
 
 return [
     'title'       => 'De prijs van een kWh begrijpen',
-    'description' => 'Wat u werkelijk betaalt voor een kilowattuur: energie, netwerk, heffingen en btw. Genoeg om uw factuur te lezen en twee aanbiedingen eerlijk te vergelijken.',
+    'description' => 'Bereken uw werkelijke kWh-prijs inclusief btw met een Belgische factuur. Het rekenvoorbeeld toont het verschil tussen de energiekost en de totale kostprijs.',
     'intro'       => 'De prijs die een leverancier afficheert, is maar een deel van wat u betaalt. Een gefactureerd kilowattuur bestaat uit vier afzonderlijke blokken, en slechts één daarvan staat echt open voor concurrentie. Ze uit elkaar houden verandert hoe u twee aanbiedingen vergelijkt.',
     'sections'    => [
+        [
+            'h' => 'Een Belgische elektriciteitsafrekening lezen',
+            'p' => [
+                'Neem uw jaarafrekening of eindafrekening. Zoek de afname van elektriciteit in kWh en het totale elektriciteitsbedrag inclusief btw over dezelfde periode. Staan er meerdere afnameregisters op de factuur, tel de kWh dan op.',
+                'Dit fictieve voorbeeld gaat uit van een Belgisch huishouden dat tijdens de periode 3 500 kWh van het net afnam. De bedragen dienen om de berekening te tonen.',
+                'De verbruikte energie kost 420 € ÷ 3 500 kWh, of 0,120 €/kWh excl. btw. In de volledige kostprijs zitten ook de vaste vergoeding, de netkosten, de heffingen en de btw. Die komt hier uit op 1 060 € ÷ 3 500 kWh, of ongeveer 0,303 €/kWh incl. btw.',
+                'Met 900 € aan voorschotten bedraagt het nog te betalen saldo 160 €. Gebruik voor uw berekening het totaal van 1 060 € incl. btw. Laat aanmaningskosten, andere diensten en eventuele gaskosten buiten beschouwing. Is een vergoeding voor de injectie van zonnestroom al afgetrokken? Tel die dan weer bij het totaal om de kostprijs van de afname te kennen.',
+            ],
+            'ul' => [
+                'Verbruikte energie (variabel deel) — 420 € excl. btw',
+                'Vaste vergoeding van de leverancier — 60 € excl. btw',
+                'Transport en distributie — 350 € excl. btw',
+                'Belastingen en heffingen excl. btw — 170 €',
+                'Btw op de afrekening — 60 €',
+                'Totaal elektriciteit vóór voorschotten — 1 060 € incl. btw',
+            ],
+        ],
         [
             'h' => 'De vier onderdelen van een kWh',
             'p' => [
@@ -21,7 +38,7 @@ return [
                 'De energie: de aankoopkost van de elektriciteit of het gas, plus de marge van de leverancier. Dit is het enige deel waarop u kunt spelen door van contract te veranderen.',
                 'Het netwerk: het transport tot bij u thuis, eerst transmissie en dan distributie. Het tarief is gereguleerd en hangt af van uw regio, niet van uw leverancier.',
                 'Heffingen en toeslagen: uiteenlopende bijdragen, vaak bestemd voor overheidsbeleid (hernieuwbare energie, sociale steun, openbare verlichting).',
-                'De btw: berekend op het geheel van de drie voorgaande posten, dus ook op de andere heffingen.',
+                'De leverancier berekent btw op de posten die eraan onderworpen zijn. Gebruik het btw-bedrag dat op uw afrekening staat.',
             ],
         ],
         [
