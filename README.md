@@ -415,10 +415,10 @@ electricity) applies from its date onwards instead of rewriting the past.
 | `/advances` | Advance payment schedules and their balance |
 | `/batteries` | Home battery fleet: hardware, investment and calculation assumptions |
 | `/stats` | Community statistics — average price and consumption per country, k-anonymised at 5 households, with an all-country summary and a per-country view (`?country=BE`). **Public**; adds a personal comparison when signed in |
-| `/guides`, `/guides/*` | Editorial guides (kWh price, meter & bill, fixed vs. dynamic), localized. **Public**, static content |
+| `/guides`, `/guides/*` | Localized editorial guides, including a public Belgian electricity-bill calculator |
 | `/account` | Profile, API tokens, statistics opt-out, GDPR export/delete, self-service import |
 | `/admin` | Admin: members (role/status) + import on behalf of a user |
-| `/api-guide` | Ingestion API guide (tokens, examples) |
+| `/api-guide` | Ingestion API guide (tokens, examples), with a [French Home Assistant tutorial](app/docs/home-assistant-electricity.md) |
 | `/login`, `/auth/login`, `/auth/logout` | Authentication (Basic / OIDC) |
 | `/privacy`, `/terms`, `/cookies`, `/legal-notice` | Legal pages (localized): GDPR notice, terms, cookie policy, publisher identity |
 | `/api` | JSON API — ingestion (`ingest_*`) and read/cost endpoints. See [`app/docs/api-contract.md`](app/docs/api-contract.md) |

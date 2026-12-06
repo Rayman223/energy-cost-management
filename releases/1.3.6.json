@@ -1,0 +1,9 @@
+{
+  "version": "1.3.6",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.6",
+      "content": "**Public guides**\n- Link directly to the correct guide language from the homepage, the guide index and related guides. Explain when community statistics become available.\n- Explain how to find the full electricity cost and billed consumption on a Belgian settlement bill, with a worked French and Dutch example that distinguishes the energy charge from the full cost.\n- Calculate your average electricity cost per kWh including VAT in French, Dutch, English or German. The calculation runs in your browser and offers a link to track future readings in the app.\n\n**Documentation and tests**\n- Add a French tutorial for sending cumulative electricity readings from Home Assistant and instructions for measuring guide traffic in Search Console over 28 days.\n- Cover localized guide links, subdirectory deployments and the calculator's placement in the guide rendering tests."
+    }
+  }
+}

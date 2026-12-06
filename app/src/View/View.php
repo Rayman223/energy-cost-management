@@ -185,4 +185,10 @@ final class View
     {
         return Url::to($path);
     }
+
+    /** URL interne stable pour une page publique dans la langue affichée. */
+    public function localizedUrl(string $path = ''): string
+    {
+        return $this->url($path) . '?lang=' . rawurlencode($this->locale());
+    }
 }

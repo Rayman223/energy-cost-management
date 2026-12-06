@@ -360,6 +360,19 @@ the configured canonical URL, the locales in `i18n.available`, and — for the
 `/stats?country=…` entries — the countries whose aggregates actually clear the
 anonymity threshold.
 
+To measure how the Belgian guides perform, use the domain property after
+deployment. Inspect the live version and Google-selected canonical of the
+French and Dutch variants of the homepage, `/guides/kwh-price` and
+`/guides/fixed-vs-dynamic`, with `?lang=fr` or `?lang=nl`.
+
+In **Performance → Search results**, export the 28 days before deployment and
+compare with the first 28 complete days after deployment. Use the same non-brand
+query filter for both periods, excluding the site name, domain and brand
+variants. Record impressions, clicks and leading queries by canonical page URL
+(for the language) and by country. Search Console omits some anonymized queries.
+If production already measures the journey, record guide views, completed
+calculations and app-link clicks by language for the same periods.
+
 ### 8.4 `ads.txt` (AdSense only)
 
 ```bash

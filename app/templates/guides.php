@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * Index des guides (#85) : porte d'entrée éditoriale du site, et point de
  * maillage entre la landing, `/stats` et chaque guide.
@@ -26,7 +28,7 @@
 <body>
 <div class="wrap">
   <div class="legal-topbar">
-    <a href="<?= $this->e($this->url('')) ?>"><?= $this->te('nav.back') ?></a>
+    <a href="<?= $this->e($this->localizedUrl('')) ?>"><?= $this->te('nav.back') ?></a>
     &nbsp;·&nbsp;
     <?= $this->partial('_lang-switcher', ['available' => $available]) ?>
   </div>
@@ -37,7 +39,7 @@
   <div class="guide-list">
     <?php foreach ($guides as $guide): ?>
     <article class="guide-card">
-      <h2><a href="<?= $this->e($this->url('guides/' . $guide['slug'])) ?>"><?= $this->e($guide['title']) ?></a></h2>
+      <h2><a href="<?= $this->e($this->localizedUrl('guides/' . $guide['slug'])) ?>"><?= $this->e($guide['title']) ?></a></h2>
       <p><?= $this->e($guide['description']) ?></p>
     </article>
     <?php endforeach; ?>
@@ -45,7 +47,7 @@
 
   <div class="guide-cta">
     <p><?= $this->te('guides.cta_stats') ?></p>
-    <a class="guide-cta-link" href="<?= $this->e($this->url('stats')) ?>"><?= $this->te('nav.stats') ?></a>
+    <a class="guide-cta-link" href="<?= $this->e($this->localizedUrl('stats')) ?>"><?= $this->te('nav.stats') ?></a>
   </div>
 </div>
 <script defer src="<?= \App\Support\Assets::url('assets/js/lang-switcher.js') ?>"></script>
