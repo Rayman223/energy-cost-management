@@ -48,6 +48,7 @@ return [
     'guides.kwh.load_example'      => 'Beispiel ausprobieren',
     'guides.kwh.result'            => 'Durchschnittliche Kosten im Abrechnungszeitraum: {price} €/kWh inkl. MwSt.',
     'guides.kwh.result_error'      => 'Das Ergebnis ist zu groß für die Anzeige. Prüfen Sie Betrag und Verbrauch.',
+    'guides.kwh.ambiguous_error'   => 'Mehrdeutige Zahl. Verwenden Sie Leerzeichen für Tausendergruppen oder „{decimal}“ für Dezimalstellen.',
     'guides.kwh.total_error'       => 'Geben Sie einen Betrag in Euro ein, der mindestens null beträgt.',
     'guides.kwh.consumption_error' => 'Geben Sie einen Verbrauch in kWh ein, der größer als null ist.',
     'guides.kwh.track'             => 'Meine Zählerstände und Kosten in der App verfolgen',

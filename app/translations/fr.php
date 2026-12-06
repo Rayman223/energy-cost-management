@@ -53,6 +53,7 @@ return [
     'guides.kwh.load_example'      => 'Essayer avec l’exemple',
     'guides.kwh.result'            => 'Coût moyen sur la période facturée : {price} €/kWh TTC',
     'guides.kwh.result_error'      => 'Le résultat dépasse les valeurs calculables. Vérifiez le montant et la consommation.',
+    'guides.kwh.ambiguous_error'   => 'Nombre ambigu. Séparez les milliers par un espace ou utilisez « {decimal} » pour les décimales.',
     'guides.kwh.total_error'       => 'Saisissez un montant en euros supérieur ou égal à zéro.',
     'guides.kwh.consumption_error' => 'Saisissez une consommation en kWh supérieure à zéro.',
     'guides.kwh.track'             => 'Suivre mes relevés et mes coûts dans l’application',

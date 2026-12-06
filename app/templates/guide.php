@@ -75,11 +75,11 @@ $hasCalculator = $guide['slug'] === 'kwh-price';
 
   <div class="guide-cta">
     <p><?= $this->te('guides.cta_stats') ?></p>
-    <a class="guide-cta-link" href="<?= $this->e($this->localizedUrl('stats')) ?>"><?= $this->te('nav.stats') ?></a>
+    <a class="guide-cta-link" href="<?= $this->e($this->url('stats')) ?>"><?= $this->te('nav.stats') ?></a>
   </div>
 
   <div class="legal-footer">
-    <a href="<?= $this->e($this->localizedUrl('')) ?>"><?= $this->te('nav.back') ?></a>
+    <a href="<?= $this->e($this->url('')) ?>"><?= $this->te('nav.back') ?></a>
   </div>
 </div>
 <script defer src="<?= \App\Support\Assets::url('assets/js/lang-switcher.js') ?>"></script>

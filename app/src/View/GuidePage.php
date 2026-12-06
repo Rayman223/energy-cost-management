@@ -66,7 +66,8 @@ final class GuidePage
             'available'     => Locale::available($config),
             'discordUrl'    => DiscordLink::inviteUrl($config),
             'donateUrl'     => DonateLink::url($config),
-            'adsenseClient' => Adsense::clientId($config),
+            // Le calculateur reçoit des montants de facture dans cette page.
+            'adsenseClient' => $slug === 'kwh-price' ? null : Adsense::clientId($config),
             'meta'          => PageMeta::indexable(
                 $config,
                 'guides/' . $guide['slug'],

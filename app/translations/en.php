@@ -48,6 +48,7 @@ return [
     'guides.kwh.load_example'      => 'Try the example',
     'guides.kwh.result'            => 'Average cost for the billing period: €{price}/kWh incl. VAT',
     'guides.kwh.result_error'      => 'The result is too large to display. Check the amount and consumption.',
+    'guides.kwh.ambiguous_error'   => 'Ambiguous number. Use spaces to group thousands or use “{decimal}” for decimals.',
     'guides.kwh.total_error'       => 'Enter an amount in euros greater than or equal to zero.',
     'guides.kwh.consumption_error' => 'Enter a consumption in kWh greater than zero.',
     'guides.kwh.track'             => 'Track my readings and costs in the app',

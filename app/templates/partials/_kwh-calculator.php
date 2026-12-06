@@ -14,20 +14,23 @@ $exampleConsumption = 3500;
       'price' => $this->num($exampleTotal / $exampleConsumption, 3),
   ]) ?></p>
 
-  <form id="kwh-calculator" autocomplete="off" novalidate hidden>
+  <form id="kwh-calculator" autocomplete="off" novalidate hidden
+        data-ambiguous-error="<?= $this->te('guides.kwh.ambiguous_error') ?>">
     <p id="kwh-number-format"><?= $this->te('guides.kwh.number_format') ?></p>
     <div class="guide-calculator-fields">
       <div>
         <label for="kwh-bill-total"><?= $this->te('guides.kwh.total') ?></label>
         <input id="kwh-bill-total" type="text" inputmode="decimal" required
-               aria-describedby="kwh-number-format kwh-total-error" data-example="<?= $this->e($exampleTotal) ?>">
-        <p id="kwh-total-error" class="guide-calculator-error" hidden><?= $this->te('guides.kwh.total_error') ?></p>
+               aria-describedby="kwh-number-format" data-example="<?= $this->e($exampleTotal) ?>">
+        <p id="kwh-total-error" class="guide-calculator-error"
+           data-invalid-error="<?= $this->te('guides.kwh.total_error') ?>" hidden></p>
       </div>
       <div>
         <label for="kwh-consumption"><?= $this->te('guides.kwh.consumption') ?></label>
         <input id="kwh-consumption" type="text" inputmode="decimal" required
-               aria-describedby="kwh-number-format kwh-consumption-error" data-example="<?= $this->e($exampleConsumption) ?>">
-        <p id="kwh-consumption-error" class="guide-calculator-error" hidden><?= $this->te('guides.kwh.consumption_error') ?></p>
+               aria-describedby="kwh-number-format" data-example="<?= $this->e($exampleConsumption) ?>">
+        <p id="kwh-consumption-error" class="guide-calculator-error"
+           data-invalid-error="<?= $this->te('guides.kwh.consumption_error') ?>" hidden></p>
       </div>
     </div>
     <div class="guide-calculator-actions">

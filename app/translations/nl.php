@@ -48,6 +48,7 @@ return [
     'guides.kwh.load_example'      => 'Probeer het met het voorbeeld',
     'guides.kwh.result'            => 'Gemiddelde kostprijs over de gefactureerde periode: {price} €/kWh incl. btw',
     'guides.kwh.result_error'      => 'De uitkomst is te groot om weer te geven. Controleer het bedrag en het verbruik.',
+    'guides.kwh.ambiguous_error'   => 'Dubbelzinnig getal. Gebruik een spatie voor duizendtallen of ‘{decimal}’ voor decimalen.',
     'guides.kwh.total_error'       => 'Voer een bedrag in euro in dat groter is dan of gelijk is aan nul.',
     'guides.kwh.consumption_error' => 'Voer een verbruik in kWh in dat groter is dan nul.',
     'guides.kwh.track'             => 'Volg mijn meterstanden en kosten in de app',

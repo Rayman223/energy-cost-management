@@ -15,7 +15,8 @@ try {
     return;
 }
 
-SecurityHeaders::send($config);
+// Le calculateur conserve la CSP stricte même si AdSense est activé ailleurs.
+SecurityHeaders::send();
 
 // Contenu absent dans toutes les locales : 404 plutôt qu'une page vide.
 $html = GuidePage::render($config, 'kwh-price');

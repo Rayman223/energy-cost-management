@@ -98,7 +98,7 @@ declare(strict_types=1);
         </div>
       </div>
       <?php endif; ?>
-      <a class="landing-link" href="<?= $this->e($this->localizedUrl('stats')) ?>"><?= $this->te('landing.stats_link') ?></a>
+      <a class="landing-link" href="<?= $this->e($this->url('stats')) ?>"><?= $this->te('landing.stats_link') ?></a>
     </section>
 
     <section class="landing-guides">
@@ -119,7 +119,7 @@ declare(strict_types=1);
   </main>
 
   <footer class="landing-footer">
-    <a href="<?= $this->e($this->localizedUrl('stats')) ?>"><?= $this->te('nav.stats') ?></a>
+    <a href="<?= $this->e($this->url('stats')) ?>"><?= $this->te('nav.stats') ?></a>
     &middot;
     <a href="<?= $this->e($this->localizedUrl('guides')) ?>"><?= $this->te('guides.title') ?></a>
     &middot;

@@ -78,11 +78,17 @@ final class GuidePageTest extends TestCase
         foreach (['fr', 'nl', 'en', 'de'] as $locale) {
             $_GET['lang'] = $locale;
             $index = GuidePage::index($this->config());
+            self::assertStringContainsString('href="/energy/"', $index);
+            self::assertStringNotContainsString('href="/energy/?lang=', $index);
+            self::assertStringNotContainsString('href="/energy/stats?lang=', $index);
             foreach (GuideContent::SLUGS as $slug) {
                 self::assertStringContainsString('href="/energy/guides/' . $slug . '?lang=' . $locale . '"', $index);
                 $html = (string) GuidePage::render($this->config(), $slug);
                 self::assertStringContainsString('href="/energy/guides?lang=' . $locale . '"', $html);
-                self::assertStringContainsString('href="/energy/stats?lang=' . $locale . '"', $html);
+                self::assertStringContainsString('href="/energy/stats"', $html);
+                self::assertStringContainsString('href="/energy/"', $html);
+                self::assertStringNotContainsString('href="/energy/stats?lang=', $html);
+                self::assertStringNotContainsString('href="/energy/?lang=', $html);
 
                 foreach (array_diff(GuideContent::SLUGS, [$slug]) as $relatedSlug) {
                     self::assertStringContainsString(
@@ -104,7 +110,9 @@ final class GuidePageTest extends TestCase
             self::assertStringContainsString('id="kwh-calculator-title"', $html);
             self::assertStringContainsString('href="/login?lang=' . $locale . '"', $html);
             self::assertStringContainsString('kwh-calculator.js', $html);
-            self::assertStringContainsString($locale === 'en' ? '0.303' : '0,303', $html);
+            self::assertSame(2, substr_count($html, 'aria-describedby="kwh-number-format"'));
+            $price = $locale === 'en' || !class_exists(\NumberFormatter::class) ? '0.303' : '0,303';
+            self::assertMatchesRegularExpression('/3500 kWh = [^<]*' . preg_quote($price, '/') . '/', $html);
             self::assertStringNotContainsString('{total}', $html);
 
             foreach (['meter-reading', 'fixed-vs-dynamic'] as $slug) {
@@ -113,6 +121,16 @@ final class GuidePageTest extends TestCase
                 self::assertStringNotContainsString('kwh-calculator.js', $otherGuide);
             }
         }
+    }
+
+    public function testAdScriptsAreKeptOutOfTheCalculatorDocument(): void
+    {
+        $config = $this->config();
+        $config['adsense'] = ['enabled' => true, 'client_id' => 'ca-pub-1234567890123456'];
+
+        self::assertStringNotContainsString('adsbygoogle.js', (string) GuidePage::render($config, 'kwh-price'));
+        self::assertStringContainsString('adsbygoogle.js', (string) GuidePage::render($config, 'meter-reading'));
+        self::assertStringContainsString('adsbygoogle.js', GuidePage::index($config));
     }
 
     public function testUnknownSlugRendersNothing(): void

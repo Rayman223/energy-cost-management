@@ -28,7 +28,7 @@ declare(strict_types=1);
 <body>
 <div class="wrap">
   <div class="legal-topbar">
-    <a href="<?= $this->e($this->localizedUrl('')) ?>"><?= $this->te('nav.back') ?></a>
+    <a href="<?= $this->e($this->url('')) ?>"><?= $this->te('nav.back') ?></a>
     &nbsp;·&nbsp;
     <?= $this->partial('_lang-switcher', ['available' => $available]) ?>
   </div>
@@ -47,7 +47,7 @@ declare(strict_types=1);
 
   <div class="guide-cta">
     <p><?= $this->te('guides.cta_stats') ?></p>
-    <a class="guide-cta-link" href="<?= $this->e($this->localizedUrl('stats')) ?>"><?= $this->te('nav.stats') ?></a>
+    <a class="guide-cta-link" href="<?= $this->e($this->url('stats')) ?>"><?= $this->te('nav.stats') ?></a>
   </div>
 </div>
 <script defer src="<?= \App\Support\Assets::url('assets/js/lang-switcher.js') ?>"></script>

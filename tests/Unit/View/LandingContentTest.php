@@ -62,7 +62,8 @@ final class LandingContentTest extends TestCase
         foreach (['fr', 'nl', 'en', 'de'] as $locale) {
             $html = $this->render(['households' => 42, 'countries' => 3], $locale);
 
-            self::assertStringContainsString('href="/energy/stats?lang=' . $locale . '"', $html);
+            self::assertStringContainsString('href="/energy/stats"', $html);
+            self::assertStringNotContainsString('href="/energy/stats?lang=', $html);
             self::assertStringContainsString('href="/energy/guides?lang=' . $locale . '"', $html);
             foreach (GuideContent::SLUGS as $slug) {
                 self::assertStringContainsString('href="/energy/guides/' . $slug . '?lang=' . $locale . '"', $html);

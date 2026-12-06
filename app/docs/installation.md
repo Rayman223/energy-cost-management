@@ -120,7 +120,8 @@ error or sign-in pages (program policy: no ads on pages without content).
 Enabling advertising **widens the Content-Security-Policy**: Google's ad and
 consent origins are allowed, and `style-src` gains `'unsafe-inline'` because Auto
 ads and the CMP inject their own inline styles. `script-src` never allows inline
-code. Turning `adsense.enabled` back to `false` restores the strict policy — see
+code. The kWh guide uses the strict policy so its bill fields are handled by
+first-party scripts. Turning `adsense.enabled` back to `false` restores the strict policy — see
 `App\Http\SecurityHeaders`.
 
 ---
