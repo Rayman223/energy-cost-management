@@ -47,21 +47,21 @@ final class AccountRgpdDbTest extends DatabaseTestCase
         }
     }
 
-    private function seedAllData(): void
+    private function seedAllData(int $userId): void
     {
         $pdo = $this->pdo();
         $topology = new MeterTopology($pdo);
-        $meterId = $topology->ensureElectricityMeter($this->userId);
+        $meterId = $topology->ensureElectricityMeter($userId);
         $registers = $topology->ensureRegisters($meterId);
         $pdo->prepare('INSERT INTO meter_readings (register_id, reading_at, index_value) VALUES (:r, :a, :v)')
             ->execute(['r' => $registers['import_t1'], 'a' => '2026-06-01 10:00:00', 'v' => 100.0]);
 
-        (new UtilityReadingRepository($pdo, $this->userId, 'gas'))->save(new DateTimeImmutable('2026-06-01 10:00:00'), 50.0);
-        (new TariffRepository($pdo, $this->userId, false))->saveGrid('gas', 'Perso', new DateTimeImmutable('2026-01-01'), null, [
+        (new UtilityReadingRepository($pdo, $userId, 'gas'))->save(new DateTimeImmutable('2026-06-01 10:00:00'), 50.0);
+        (new TariffRepository($pdo, $userId, false))->saveGrid('gas', 'Perso', new DateTimeImmutable('2026-01-01'), null, [
             ['key' => 'energy', 'amount' => 0.05, 'kind' => 'energy_flat', 'label' => null],
         ], 10.55);
-        (new ApiTokenRepository($pdo))->create($this->userId, 'Agent');
-        (new AdvanceScheduleRepository($pdo, $this->userId))->insert(
+        (new ApiTokenRepository($pdo))->create($userId, 'Agent');
+        (new AdvanceScheduleRepository($pdo, $userId))->insert(
             'electricity',
             120.0,
             new DateTimeImmutable('2026-01-01'),
@@ -73,7 +73,7 @@ final class AccountRgpdDbTest extends DatabaseTestCase
         // Parc de batteries (#26) : le matériel est saisi par l'utilisateur, ses
         // relevés sont rattachés par FK — l'export doit rendre les deux, et
         // l'effacement les emporter tous les deux.
-        $batteryId = (new BatteryRepository($pdo, $this->userId))->insert(new Battery(
+        $batteryId = (new BatteryRepository($pdo, $userId))->insert(new Battery(
             id: 0,
             brand: 'BYD',
             model: 'HVS 10.2',
@@ -90,16 +90,47 @@ final class AccountRgpdDbTest extends DatabaseTestCase
         )->execute(['b' => $batteryId, 'a' => '2026-06-01 10:00:00', 'c' => 1200.0, 'd' => 1000.0]);
     }
 
+    /** @return array<string, mixed> */
+    private function exportData(int $userId): array
+    {
+        ob_start();
+        try {
+            (new AccountDataExporter($this->pdo()))->stream($userId);
+            $data = json_decode((string) ob_get_contents(), true, 512, JSON_THROW_ON_ERROR);
+        } finally {
+            ob_end_clean();
+        }
+        self::assertIsArray($data);
+        unset($data['exported_at']);
+
+        return $data;
+    }
+
+    public function testPeerExportIsStableDuringAnotherAccountsWritesAndErasure(): void
+    {
+        $users = new UserRepository($this->pdo());
+        $peer = $users->create('https://iss.test', 'peer', 'test', 'Peer');
+        $users->setLocale($peer->id, 'nl');
+        $this->seedAllData($peer->id);
+        $expected = $this->exportData($peer->id);
+        self::assertSame('nl', $expected['profile']['locale']);
+        self::assertCount(1, $expected['meter_readings']);
+        self::assertCount(1, $expected['battery_readings']);
+
+        $users->setLocale($this->userId, 'fr');
+        $this->seedAllData($this->userId);
+        self::assertSame('fr', $this->exportData($this->userId)['profile']['locale']);
+        self::assertSame($expected, $this->exportData($peer->id));
+
+        (new AccountEraser($this->pdo()))->erase($this->userId);
+        self::assertSame($expected, $this->exportData($peer->id));
+    }
+
     public function testExportContainsAllUserData(): void
     {
-        $this->seedAllData();
+        $this->seedAllData($this->userId);
 
-        ob_start();
-        (new AccountDataExporter($this->pdo()))->stream($this->userId);
-        $json = (string) ob_get_clean();
-
-        $data = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
-        self::assertIsArray($data);
+        $data = $this->exportData($this->userId);
 
         self::assertSame($this->userId, $data['user']['id']);
         self::assertSame('rgpd', $data['user']['oidc_sub']);
@@ -144,7 +175,7 @@ final class AccountRgpdDbTest extends DatabaseTestCase
 
     public function testEraseRemovesEverything(): void
     {
-        $this->seedAllData();
+        $this->seedAllData($this->userId);
 
         (new AccountEraser($this->pdo()))->erase($this->userId);
 
