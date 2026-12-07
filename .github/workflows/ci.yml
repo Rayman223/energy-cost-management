@@ -217,6 +217,48 @@ jobs:
             exit 1
           fi
 
+      - name: Restore a PHP backup into an isolated MariaDB database
+        shell: bash
+        run: |
+          set -euo pipefail
+          mysql -h 127.0.0.1 -u root -proot -e "
+            CREATE DATABASE energyrestorecheck CHARACTER SET utf8mb4;
+            CREATE USER 'restore_check'@'%' IDENTIFIED BY 'restore_ci';
+            GRANT ALL ON energyrestorecheck.* TO 'restore_check'@'%';"
+          source_db() { mysql -h 127.0.0.1 -u energy_user -penergy_pass -N -B energy "$@"; }
+          restored_db() { mysql -h 127.0.0.1 -u restore_check -prestore_ci -N -B energyrestorecheck "$@"; }
+
+          source_db -e "INSERT INTO users (oidc_iss, oidc_sub, display_name)
+            VALUES ('https://fixture.invalid', 'restore-check', 'Foyer témoin');"
+          php app/scripts/backup_db.php
+          archives=(backups/energy_*.sql.gz)
+          test "${#archives[@]}" -eq 1
+          test "$(stat -c %a "${archives[0]}")" = 600
+          gzip -t "${archives[0]}"
+          gzip -dc "${archives[0]}" | restored_db
+          test "$(restored_db -e "SELECT display_name FROM users WHERE oidc_sub='restore-check'")" = 'Foyer témoin'
+          for query in "SHOW TABLES" "SELECT version FROM schema_migrations ORDER BY version"; do
+            source_db -e "$query" > "$RUNNER_TEMP/backup-expected"
+            restored_db -e "$query" > "$RUNNER_TEMP/backup-restored"
+            diff -u "$RUNNER_TEMP/backup-expected" "$RUNNER_TEMP/backup-restored"
+          done
+
+          test "$(stat -c %a backups)" = 700
+          if ! command -v setfacl >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y acl
+          fi
+          setfacl -d -m g::r-x backups
+          touch -d '31 days ago' backups/energy_expired.sql.gz backups/other_expired.sql.gz
+          touch -d '29 days ago' backups/energy_recent.sql.gz
+          php app/scripts/backup_db.php
+          for archive in backups/energy_[0-9]*.sql.gz; do
+            test "$(stat -c %a "$archive")" = 600
+          done
+          test ! -e backups/energy_expired.sql.gz
+          test -f backups/other_expired.sql.gz
+          test -f backups/energy_recent.sql.gz
+
       - name: PHPUnit — suite d'intégration (s'exécute contre la base)
         # --fail-on-skipped : sans lui, une base de test absente ou un GRANT
         # manquant laisserait le job VERT avec les 132 tests auto-skippés.

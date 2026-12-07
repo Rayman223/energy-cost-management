@@ -298,6 +298,14 @@ routines and events under a consistent snapshot, and writes timestamped
 a `flock` lock and automatic 30-day rotation. Containerized example:
 `docker exec energy-cost-prd php /app/app/scripts/backup_db.php`.
 
+New archives and partial files are created with owner-only permissions. Check
+older copies and the permissions of any off-host storage separately. The MariaDB
+CI job restores an archive from a migrated fixture database using an account
+restricted to the restore target. It checks the table list, migration history,
+a sample household, archive permissions and 30-day rotation. The deployment
+guide covers restoring an operator snapshot on an isolated instance.
+[Unraid restore procedure](app/docs/unraid-containers.md#5-sauvegarde-retour-arrière-et-restauration)
+
 Dynamic prices use the `dynamic_prices` config (ENTSO-E by default; free token at
 [transparency.entsoe.eu](https://transparency.entsoe.eu/)). The dashboard then
 shows a regulated-vs-dynamic comparison.
