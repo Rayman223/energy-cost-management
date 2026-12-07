@@ -514,6 +514,10 @@ return [
     // Coût réel du kWh prélevé (#9) : {rate} arrive déjà formaté (devise + locale).
     'dash.total.net_per_kwh'      => 'soit {rate} tout compris',
     'dash.total.net_per_kwh_hint' => 'Total TTC hors crédit d\'injection ÷ kWh prélevés',
+    'dash.total.register_rate_t1' => 'Heures pleines (T1) · {rate}',
+    'dash.total.register_rate_t2' => 'Heures creuses (T2) · {rate}',
+    'dash.total.register_rate_hint' => 'Coût moyen TTC avec une part des frais fixes, hors crédits d’injection.',
+    'dash.total.register_rate_indexed_hint' => 'La part indexée est répartie au prorata des kWh prélevés.',
 
     'dash.dynamic.group'          => 'Tarif dynamique (day-ahead)',
     'dash.dynamic.simulation_title' => 'Et si j’étais en tarif dynamique ?',

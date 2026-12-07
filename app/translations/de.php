@@ -505,6 +505,10 @@ return [
     // (Währung + Locale des Profils).
     'dash.total.net_per_kwh'      => 'also {rate} alles inbegriffen',
     'dash.total.net_per_kwh_hint' => 'Gesamtbetrag inkl. MwSt. ohne Einspeisevergütung ÷ bezogene kWh',
+    'dash.total.register_rate_t1' => 'Hochtarif (T1) · {rate}',
+    'dash.total.register_rate_t2' => 'Niedertarif (T2) · {rate}',
+    'dash.total.register_rate_hint' => 'Durchschnittspreis inkl. MwSt. und anteiliger Fixkosten, ohne Einspeisevergütung.',
+    'dash.total.register_rate_indexed_hint' => 'Die indexierten Energiekosten werden anteilig auf die bezogenen kWh verteilt.',
 
     'dash.dynamic.group'          => 'Dynamischer Tarif (Day-Ahead)',
     'dash.dynamic.simulation_title' => 'Was wäre mit einem dynamischen Tarif?',

@@ -89,6 +89,11 @@
 { "available": false, "reason": "No data for current month" }
 ```
 
+Si le décompte mensuel comporte une composante de prélèvement T2, `cost.net_cost_per_kwh_by_register`
+contient les coûts moyens TTC par kWh pour `t1` (heures pleines) et `t2` (heures creuses).
+Les frais fixes sont répartis au prorata des kWh prélevés sur le mois et les crédits
+d'injection sont exclus. Une plage sans prélèvement vaut `null`.
+
 ### Forme d'une estimation gaz (`gas_cost`, `gas_month_cost`)
 
 `available: true` avec `period_from/to`, `days`, `delta_m3`, `kwh`,

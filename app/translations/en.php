@@ -506,6 +506,10 @@ return [
     // (profile currency + locale).
     'dash.total.net_per_kwh'      => 'i.e. {rate} all-in',
     'dash.total.net_per_kwh_hint' => 'Total incl. VAT, excluding injection credit ÷ kWh drawn',
+    'dash.total.register_rate_t1' => 'Peak (T1) · {rate}',
+    'dash.total.register_rate_t2' => 'Off-peak (T2) · {rate}',
+    'dash.total.register_rate_hint' => 'Average cost including VAT and a share of fixed charges, excluding export credits.',
+    'dash.total.register_rate_indexed_hint' => 'Indexed energy costs are allocated in proportion to the kWh drawn.',
 
     'dash.dynamic.group'          => 'Dynamic tariff (day-ahead)',
     'dash.dynamic.simulation_title' => 'What if I were on a dynamic tariff?',
