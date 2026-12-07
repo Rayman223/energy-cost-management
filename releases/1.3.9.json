@@ -1,0 +1,9 @@
+{
+  "version": "1.3.9",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.9",
+      "content": "**Day-ahead prices**\n- Reject ENTSO-E publications containing a missing, non-numeric or non-finite price before any of their prices are stored. Valid zero and negative prices are preserved.\n- Add regression tests for incomplete publications and half-hourly prices through the autumn clock change."
+    }
+  }
+}

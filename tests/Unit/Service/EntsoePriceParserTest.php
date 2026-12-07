@@ -6,6 +6,7 @@ namespace Tests\Unit\Service;
 
 use App\Service\EntsoePriceParser;
 use DateTimeZone;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
@@ -90,6 +91,55 @@ final class EntsoePriceParserTest extends TestCase
         self::assertSame(15, $prices[0]['resolution_min']);
         self::assertSame('2026-06-24 22:15', $prices[1]['period_start']->format('Y-m-d H:i'));
         self::assertEqualsWithDelta(0.16, $prices[3]['price_eur_kwh'], 1e-9);
+    }
+
+    public function testHalfHourlyPublicationStartsAtFirstAvailablePriceDuringFallback(): void
+    {
+        $xml = <<<'XML'
+            <Publication_MarketDocument><TimeSeries><Period>
+              <timeInterval><start>2026-10-25T00:00Z</start><end>2026-10-25T02:00Z</end></timeInterval>
+              <resolution>PT30M</resolution>
+              <Point><position>2</position><price.amount>-25</price.amount></Point>
+              <Point><position>4</position><price.amount>0</price.amount></Point>
+            </Period></TimeSeries></Publication_MarketDocument>
+            XML;
+
+        $prices = (new EntsoePriceParser())->parse($xml);
+
+        self::assertSame([30, 30, 30], array_column($prices, 'resolution_min'));
+        self::assertSame([-0.025, -0.025, 0.0], array_column($prices, 'price_eur_kwh'));
+        self::assertSame(['00:30', '01:00', '01:30'], array_map(
+            static fn (array $price): string => $price['period_start']->format('H:i'),
+            $prices,
+        ));
+    }
+
+    /** @return array<string, array{string}> */
+    public static function invalidAmounts(): array
+    {
+        return [
+            'missing' => [''],
+            'empty' => ['<price.amount/>'],
+            'text' => ['<price.amount>unavailable</price.amount>'],
+            'overflow' => ['<price.amount>1e999</price.amount>'],
+        ];
+    }
+
+    #[DataProvider('invalidAmounts')]
+    public function testRejectsIncompletePublicationInsteadOfImportingAZero(string $amount): void
+    {
+        $xml = <<<XML
+            <Publication_MarketDocument><TimeSeries><Period>
+              <timeInterval><start>2026-06-01T00:00Z</start><end>2026-06-01T01:00Z</end></timeInterval>
+              <resolution>PT30M</resolution>
+              <Point><position>1</position><price.amount>20</price.amount></Point>
+              <Point><position>2</position>{$amount}</Point>
+            </Period></TimeSeries></Publication_MarketDocument>
+            XML;
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('prix absent ou invalide');
+        (new EntsoePriceParser())->parse($xml);
     }
 
     public function testOnlyReturnsDayAheadPricesWhenAuctionsOverlap(): void

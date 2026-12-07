@@ -68,8 +68,12 @@ final class EntsoePriceParser
                 // positions : le dernier prix connu reste valable (fill-forward).
                 $byPosition = [];
                 foreach ($period->Point as $point) {
-                    $position              = (int) $point->position;
-                    $byPosition[$position] = ((float) $point->{'price.amount'}) / 1000.0;
+                    $amount = trim((string) $point->{'price.amount'});
+                    if (!is_numeric($amount) || !is_finite((float) $amount)) {
+                        throw new RuntimeException('ENTSO-E: prix absent ou invalide.');
+                    }
+
+                    $byPosition[(int) $point->position] = (float) $amount / 1000.0;
                 }
 
                 $lastPrice = null;
