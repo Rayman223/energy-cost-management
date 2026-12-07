@@ -108,13 +108,18 @@ final class AccountRgpdDbTest extends DatabaseTestCase
 
     public function testPeerExportIsStableDuringAnotherAccountsWritesAndErasure(): void
     {
-        $peer = (new UserRepository($this->pdo()))->create('https://iss.test', 'peer', 'test', 'Peer');
+        $users = new UserRepository($this->pdo());
+        $peer = $users->create('https://iss.test', 'peer', 'test', 'Peer');
+        $users->setLocale($peer->id, 'nl');
         $this->seedAllData($peer->id);
         $expected = $this->exportData($peer->id);
+        self::assertSame('nl', $expected['profile']['locale']);
         self::assertCount(1, $expected['meter_readings']);
         self::assertCount(1, $expected['battery_readings']);
 
+        $users->setLocale($this->userId, 'fr');
         $this->seedAllData($this->userId);
+        self::assertSame('fr', $this->exportData($this->userId)['profile']['locale']);
         self::assertSame($expected, $this->exportData($peer->id));
 
         (new AccountEraser($this->pdo()))->erase($this->userId);
