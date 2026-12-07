@@ -36,10 +36,17 @@ bridage CPU ou réseau. Le navigateur a atteint le sélecteur de langue par
 tabulation et l’a ouvert avec Entrée dans les six passages. Son nom dans
 l’arbre d’accessibilité était « Langue ».
 
-| Fenêtre simulée | LCP médian | CLS observé avant interaction | Transfert des 10 ressources locales |
+| Fenêtre simulée | LCP médian | Somme des scores de déplacement¹ | Transfert des 10 ressources locales |
 | --- | ---: | ---: | ---: |
 | 1 440 × 900 | 76 ms | 0,0217 | 37 200 octets |
 | 390 × 844 | 68 ms | 0 | 37 200 octets |
+
+¹ L’observateur additionnait les scores de déplacement de mise en page dont
+`hadRecentInput` était faux, jusqu’au relevé suivant le parcours clavier.
+Les journaux conservent uniquement la somme. Le calcul du CLS exige les
+horodatages pour regrouper les déplacements en fenêtres et retenir le score de
+la fenêtre la plus élevée. Il reste à mesurer lors du prochain relevé.
+[Définition du CLS](https://web.dev/articles/cls)
 
 Le transfert correspond à la somme de `PerformanceResourceTiming.transferSize`
 pour les entrées de même origine sous `/assets/`, en-têtes compris. Sur une
