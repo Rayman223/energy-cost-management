@@ -22,6 +22,9 @@ declare(strict_types=1);
 use App\Infrastructure\Database;
 use App\Service\DatabaseBackupService;
 
+// Les archives et fichiers .part contiennent les données de tous les foyers.
+umask(0077);
+
 $config = require __DIR__ . '/../bootstrap.php';
 
 const RETENTION_DAYS = 30;
