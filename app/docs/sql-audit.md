@@ -1,5 +1,7 @@
 # Audit SQL & optimisation (Phase 5, épopée #25)
 
+Les mesures de décembre 2026 sur les services actuels figurent dans le [relevé de l’audit #133](audit-133-mesures.md).
+
 Audit des requêtes des repositories vs index du schéma. Réalisé **sans base
 accessible** : les constats reposent sur l'analyse statique des requêtes et du
 schéma ; les réécritures non vérifiables par exécution sont **reportées**.
