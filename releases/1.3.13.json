@@ -3,7 +3,7 @@
   "announcements": {
     "en": {
       "title": "Version 1.3.13",
-      "content": "**Database backups**\n- Restrict new PHP backup archives, partial files and backup directories to the backup process owner, including on volumes with default ACLs. Preserve the normal permissions of the shared runtime directory and lock. Add and document a MariaDB CI restore drill covering data integrity, archive permissions and the 30-day retention policy."
+      "content": "**Database backups**\n- Restrict new PHP backup archives, partial files and backup directories to the backup process owner, including on volumes with default ACLs. Preserve the normal permissions of the shared runtime directory and lock. Add and document a MariaDB CI restore drill with a restore account restricted to the exact target database, covering data integrity, archive permissions and the 30-day retention policy."
     }
   }
 }
