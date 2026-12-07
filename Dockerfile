@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 FROM composer:2@sha256:5190d9b445add2fa26090108273cb1ef1e1af98175201c737b85b3c4f90fbf7c AS composer
-FROM dunglas/frankenphp:1-php8.4-bookworm@sha256:30061df7626971d597e45962269dfa7c077d972e96d1c4baf7c9259d5f7ecd55 AS base
+FROM dunglas/frankenphp:1-php8.4-bookworm@sha256:c5f78847952eddfc79cb9bad26068f0a8c10fa2064e87e3fd301c07689b8c22e AS base
 RUN install-php-extensions pdo_mysql curl mbstring intl simplexml opcache \
     && apt-get update && apt-get install -y --no-install-recommends bash supervisor util-linux \
     && rm -rf /var/lib/apt/lists/* \
