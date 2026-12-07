@@ -95,6 +95,33 @@ phpstan analyse --configuration=phpstan.dist.neon      # static analysis, level 
 
 ---
 
+## Measuring PHPUnit coverage
+
+With PHP 8.4, PCOV enabled for CLI and the integration test database configured,
+run the following commands from the repository root:
+
+```bash
+vendor/bin/phpunit --testsuite integration --fail-on-skipped
+php -d pcov.directory=app/src vendor/bin/phpunit --display-skipped --coverage-clover var/coverage.xml
+```
+
+On 7 December 2026 the combined suite exercised **7,632 of 8,786 executable
+lines (86.87%)** under `app/src`, using PHP 8.4.28, PHPUnit 13.4.8, PCOV 1.0.12
+and MariaDB 11.8.9. Of 1,659 tests, only the formatter fallback for systems
+without `ext-intl` was skipped. HTTP entry points, templates, JavaScript and
+subprocesses are outside this line count.
+
+| Area | Executed / executable lines | Scenario to check when changing this area |
+| --- | ---: | --- |
+| Authentication | 12 / 45 in `AuthGuard` | Follow session creation, expiry and logout through an HTTP client. |
+| Account isolation | 74 / 75 in `MeterRepository` | Exercise read and write operations under separate account identities. Validate the Bearer ingestion boundary separately at the HTTP entry point. |
+| Bulk imports | 97 / 108 in `BulkImportService` | Simulate a write failure halfway through an import and check the reported line and the rows persisted. |
+| Cost calculations | 823 / 849 in `CostCalculationService` | Cover a monthly indexed contract with no matching hourly readings and compare historical bills against agreed rounding rules. |
+| Batteries | 155 / 160 in `BatteryReadingRepository` | Paginate a reading series and check the delta at the page boundary. |
+| Personal data exports | 70 / 70 in `AccountDataExporter` | Compare a household’s full export before and after a second household writes data and erases its account. The MariaDB suite now checks this invariant. |
+
+---
+
 ## Workflow
 
 1. **Open an issue first** for anything beyond a typo — it is where the scope

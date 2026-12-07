@@ -1,0 +1,9 @@
+{
+  "version": "1.3.11",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.11",
+      "content": "**PHPUnit coverage and account isolation**\n- Record combined unit and MariaDB line coverage, reproduction steps and follow-up scenarios for six audit areas.\n- Test that adding a second household’s readings, tariffs, batteries and account data, then erasing that household, preserves the first household’s personal data export."
+    }
+  }
+}
