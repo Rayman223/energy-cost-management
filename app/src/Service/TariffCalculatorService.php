@@ -317,9 +317,11 @@ final class TariffCalculatorService
             }
         }
 
-        $vatRate     = (float) ($tariff['vat_rate'] ?? 21.0);
-        $htva        = $total / (1.0 + $vatRate / 100.0);
-        $vatIncluded = $total - $htva;
+        $vatRate = (float) ($tariff['vat_rate'] ?? 21.0);
+        // Même convention que pour plusieurs grilles : la TVA publiée est le
+        // solde entre le TTC et le HTVA, chacun arrondi au centime.
+        $htva = round($total / (1.0 + $vatRate / 100.0), 2);
+        $total = round($total, 2);
 
         // Le prix par kWh d'un registre peu consommé amplifie l'arrondi du montant.
         $registerCosts = $energyType === 'electricity' ? [
@@ -332,9 +334,9 @@ final class TariffCalculatorService
 
         return [
             'lines'        => $lines,
-            'total'        => round($total, 2),
-            'htva'         => round($htva, 2),
-            'vat_included' => round($vatIncluded, 2),
+            'total'        => $total,
+            'htva'         => $htva,
+            'vat_included' => round($total - $htva, 2),
             'vat_rate'     => $vatRate,
             'energy_total' => round($energyTotal, 2),
         ] + $registerCosts;

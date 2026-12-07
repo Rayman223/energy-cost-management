@@ -291,6 +291,19 @@ final class TariffCalculatorServiceTest extends TestCase
         self::assertEqualsWithDelta($classic['solar_savings'], $dynamic['solar_savings'], self::DELTA);
     }
 
+    public function testSingleGridVatBalancesThePublishedAmountsForChargesAndCredits(): void
+    {
+        $tariff = ['vat_rate' => 21.0, 'lines' => []];
+        // 10,035 TTC / 1,21 = 8,293388… HTVA. Le montant payable vaut
+        // 10,04 et le HTVA 8,29 : la part de TVA affichée est donc 1,75.
+        foreach ([1, -1] as $sign) {
+            $cost = $this->calc->calculateElectricityCostDynamic(1, 0, 0, 0, 1, $tariff, $sign * 10.035);
+            self::assertSame($sign * 10.04, $cost['total']);
+            self::assertSame($sign * 8.29, $cost['htva']);
+            self::assertSame($sign * 1.75, $cost['vat_included']);
+        }
+    }
+
     public function testDynamicEnergyDrivesTheTotal(): void
     {
         $tariff        = $this->calcTariff($this->electricityTariff());

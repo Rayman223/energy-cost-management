@@ -1,0 +1,9 @@
+{
+  "version": "1.3.14",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.14",
+      "content": "**Cost estimates**\n- Calculate the displayed VAT component from the rounded gross and net totals for each tariff period, matching the existing convention for multi-tariff estimates. This resolves one-cent discrepancies for both charges and credits. Add regression cases for positive and negative amounts at a half-cent boundary."
+    }
+  }
+}
