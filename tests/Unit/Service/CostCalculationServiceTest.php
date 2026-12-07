@@ -3057,6 +3057,20 @@ final class CostCalculationServiceTest extends TestCase
         self::assertSame(39.75, $restored['energy_dynamic']);
         self::assertSame(54.75, $restored['cost']['total']);
 
+        $pairedReadings = $legacy->hourlyImportDeltas;
+        $legacy->hourlyImportDeltas = [];
+        $withoutPairs = $service->estimateMonthElectricity(2026, 11);
+        $reasonKey = 'dash.warn.monthly_readings_unavailable';
+
+        self::assertTrue($withoutPairs['available']);
+        self::assertSame($november, $withoutPairs['deltas']);
+        self::assertSame($reasonKey, $withoutPairs['dynamic_unavailable_reason_key']);
+        self::assertSame(15.0, $withoutPairs['cost']['total']);
+        $strict = $service->estimateMonthElectricityDynamic(2026, 11);
+        self::assertFalse($strict['available']);
+        self::assertSame($reasonKey, $strict['reason_key']);
+        $legacy->hourlyImportDeltas = $pairedReadings;
+
         foreach ([10, 12] as $month) {
             $firstDay = sprintf('2026-%02d-01 00:00:00', $month);
             $measuredHour = $month === 10 ? '2026-10-10 10:00:00' : '2026-12-01 10:00:00';

@@ -439,6 +439,7 @@ return [
     // Dashboard — labels rendered client-side by dashboard.js (#223).
     // {cur} is the profile currency symbol: never a hardcoded “€”.
     'dash.load_error' => 'Loading failed.',
+    'dash.load_error_reference' => 'Loading failed (reference {reference}).',
     'dash.err_short'  => 'err',
     'dash.not_loaded' => 'Data not loaded',
 
@@ -466,6 +467,7 @@ return [
     'dash.warn.no_tariff'       => 'No tariff grid is in force over the displayed period.',
     'dash.warn.tariff_gap_hint' => 'Complete your grids under Tariffs for an exact estimate.',
     'dash.warn.monthly_prices_unavailable' => 'Provisional total: there are too few market prices to calculate the monthly energy rate.',
+    'dash.warn.monthly_readings_unavailable' => 'The total is provisional. The monthly calculation needs more T1 and T2 import readings recorded at the same time.',
 
     'dash.period.current_month'  => 'Current month estimate',
     'dash.period.current_period' => 'Current period estimate',

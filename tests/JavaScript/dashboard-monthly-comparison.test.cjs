@@ -12,23 +12,38 @@ const boundary = source.indexOf('// ── Récapitulatif annuel');
 assert.ok(boundary > 0);
 const electricitySource = source.slice(0, boundary);
 
-function runElectricityDashboard(locale, data, fetchMonth, currency = 'EUR') {
+function makeNode() {
+  const childrenBySelector = new Map();
+  return {
+    innerHTML: '', textContent: '', style: {}, dataset: {}, children: [],
+    classList: { toggle() {}, remove() {} },
+    addEventListener(event, listener) { this[event] = listener; },
+    appendChild(child) { this.children.push(child); },
+    querySelector(selector) {
+      if (!childrenBySelector.has(selector)) childrenBySelector.set(selector, { textContent: '', classList: this.classList });
+      return childrenBySelector.get(selector);
+    },
+  };
+}
+
+function runElectricityDashboard(locale, data, fetchMonth, currency = 'EUR', month = 6) {
   const catalog = JSON.parse(execFileSync('php', ['-r',
     'echo json_encode(require $argv[1]);', resolve(root, `app/translations/${locale}.php`),
   ], { encoding: 'utf8' }));
   const nodes = new Map();
-  for (const id of ['cost-content', 'nav-label', 'nav-prev', 'nav-next']) {
-    nodes.set(id, { innerHTML: '', style: {}, addEventListener(event, listener) { this[event] = listener; } });
+  for (const id of ['cost-content', 'nav-label', 'nav-prev', 'nav-next', 'mode-month', 'mode-year', 'year-overview-wrap', 'year-overview-grid']) {
+    nodes.set(id, makeNode());
   }
+  const window = {
+    APP_LOCALE: locale, APP_CURRENCY: currency, __I18N__: catalog,
+    __INIT_COST__: data, __INIT_YEAR__: 2026, __INIT_MONTH__: month,
+  };
   vm.runInNewContext(electricitySource, {
-    document: { getElementById: id => nodes.get(id) || null },
+    document: { getElementById: id => nodes.get(id) || null, createElement: makeNode },
     fetch: fetchMonth,
-    window: {
-      APP_LOCALE: locale, APP_CURRENCY: currency, __I18N__: catalog,
-      __INIT_COST__: data, __INIT_YEAR__: 2026, __INIT_MONTH__: 6,
-    },
+    window,
   });
-  return { nodes, catalog };
+  return { nodes, catalog, window };
 }
 
 function render(locale, weighting = 'standard_profile', comparison = {}, energyAmount = 2.16, contractOverrides = {}) {
@@ -66,7 +81,7 @@ test('Les prix par plage suivent le mois affiché et conservent le prix global',
     cost: { ...commonCost, net_cost_per_kwh_by_register: { t1: 0.32, t2: null }, register_costs_prorated: true },
   }, async url => {
     assert.equal(url, 'api?action=month_cost&year=2026&month=5');
-    return { json: async () => ({ available: true, days: 31, cost: commonCost }) };
+    return { ok: true, json: async () => ({ available: true, days: 31, cost: commonCost }) };
   }, 'CHF');
   const content = nodes.get('cost-content');
   const global = 'i.e. 0.3200 CHF/kWh all-in';
@@ -86,6 +101,57 @@ test('Les prix par plage suivent le mois affiché et conservent le prix global',
   nodes.get('nav-next').click();
   assert.ok(content.innerHTML.includes(t1));
   assert.ok(content.innerHTML.includes(t2));
+});
+
+test('Le motif de novembre est visible dans le détail et dans la vue annuelle', async () => {
+  const key = 'dash.warn.monthly_readings_unavailable';
+  const valid = { available: true, days: 31, cost: { total: 32, lines: [] } };
+  const provisional = { ...valid, deltas: { prelev_jour: 150 }, dynamic_unavailable_reason_key: key };
+  const { nodes, catalog, window } = runElectricityDashboard('fr', valid, async url => {
+    const month = Number(new URLSearchParams(url.split('?')[1]).get('month'));
+    return {
+      ok: true,
+      json: async () => month === 11 ? provisional : month === 9
+        ? { available: false, reason_key: 'dash.reason.no_data_month' }
+        : valid,
+    };
+  }, 'EUR', 12);
+
+  nodes.get('nav-prev').click();
+  await new Promise(setImmediate);
+  const html = nodes.get('cost-content').innerHTML;
+  assert.ok(html.includes(catalog[key]));
+  assert.ok(html.indexOf(catalog[key]) < html.indexOf('<div class="cost-wrap">'));
+
+  window.setNavMode('year');
+  await new Promise(setImmediate);
+  const cards = nodes.get('year-overview-grid').children;
+  assert.equal(cards[10].querySelector('.ymc-status').textContent, catalog[key]);
+  assert.equal(cards[10].querySelector('.ymc-kwh').textContent, '150.0 kWh');
+  assert.equal(cards[9].querySelector('.ymc-status').textContent, '');
+  assert.equal(cards[8].querySelector('.ymc-status').textContent, catalog['dash.reason.no_data_month']);
+});
+
+test('Une réponse tardive ne masque pas l’erreur du mois sélectionné', async () => {
+  const valid = { available: true, days: 31, cost: { total: 32, lines: [] } };
+  let finishNovember;
+  const { nodes, catalog } = runElectricityDashboard('fr', valid, url => {
+    if (url.endsWith('month=11')) return new Promise(resolve => { finishNovember = resolve; });
+    return Promise.resolve({
+      ok: false,
+      json: async () => ({ ok: false, error: 'PRIVATE_DIAGNOSTIC', request_id: 'incident-2' }),
+    });
+  }, 'EUR', 12);
+
+  nodes.get('nav-prev').click();
+  nodes.get('nav-prev').click();
+  await new Promise(setImmediate);
+  finishNovember({ ok: true, json: async () => valid });
+  await new Promise(setImmediate);
+
+  const html = nodes.get('cost-content').innerHTML;
+  assert.ok(html.includes(catalog['dash.load_error_reference'].replace('{reference}', 'incident-2')));
+  assert.doesNotMatch(html, /PRIVATE_DIAGNOSTIC/);
 });
 
 for (const locale of ['fr', 'en', 'de', 'nl']) {

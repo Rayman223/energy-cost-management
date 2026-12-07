@@ -176,12 +176,16 @@ function tariffSegmentsMeta(data) {
 }
 
 // Motif d'indisponibilité : `reason_key` est une clé de catalogue posée par le
-// serveur (traduite ici), `reason` le texte technique historique — échappé, car
-// il peut relayer une donnée saisie. `fallbackKey` couvre les réponses sans motif.
-function reasonHtml(data, fallbackKey) {
+// serveur (traduite ici), `reason` le texte technique historique.
+// `fallbackKey` couvre les réponses sans motif.
+function reasonText(data, fallbackKey) {
   if (data && data.reason_key) return tr(data.reason_key);
-  if (data && data.reason) return escapeHtml(data.reason);
+  if (data && data.reason) return data.reason;
   return tr(fallbackKey);
+}
+
+function reasonHtml(data, fallbackKey) {
+  return escapeHtml(reasonText(data, fallbackKey));
 }
 
 // Avertissement de couverture tarifaire incomplète (#6) : le montant affiché
@@ -209,6 +213,7 @@ function tariffGapHtml(data) {
   let navYear  = window.__INIT_YEAR__;
   let navMonth = window.__INIT_MONTH__;
   let navMode  = 'month';
+  let latestMonthRequest = 0;
   const NOW_YEAR  = window.__INIT_YEAR__;
   const NOW_MONTH = window.__INIT_MONTH__;
 
@@ -219,6 +224,10 @@ function tariffGapHtml(data) {
 
   function renderCostContent(data) {
     const el = document.getElementById('cost-content');
+    if (data?.loadError) {
+      el.innerHTML = `<div class="async-note async-note--error">${escapeHtml(data.loadError)}</div>`;
+      return;
+    }
     if (!data || !data.available) {
       el.innerHTML = `<div class="no-tariff">
         <strong>${tr('dash.empty.electricity')}</strong>
@@ -255,7 +264,7 @@ function tariffGapHtml(data) {
 
     const isCurrentMonth = (navYear === NOW_YEAR && navMonth === NOW_MONTH);
     const periodLabel    = isCurrentMonth ? tr('dash.period.current_month') : `${MONTHS_SHORT[navMonth-1]} ${navYear}`;
-    const monthlyPricesWarning = data.dynamic_unavailable_reason_key
+    const costWarning = data.dynamic_unavailable_reason_key
       ? `<div class="tariff-warn">${escapeHtml(tr(data.dynamic_unavailable_reason_key))}</div>`
       : '';
     const registerRates = c.net_cost_per_kwh_by_register;
@@ -263,7 +272,7 @@ function tariffGapHtml(data) {
       ? tr('dash.total.register_rate_hint') + (c.register_costs_prorated ? ' ' + tr('dash.total.register_rate_indexed_hint') : '')
       : '';
 
-    el.innerHTML = tariffGapHtml(data) + `<div class="cost-wrap">
+    el.innerHTML = tariffGapHtml(data) + costWarning + `<div class="cost-wrap">
       <div class="cost-lines">
         ${costLinesHtml(c, row, {
           energyLabel: data.resolution === 'monthly' ? tr('dash.cost.energy_variable') : null,
@@ -289,7 +298,6 @@ function tariffGapHtml(data) {
         ` : ''}
 
         <div class="cost-group-sep"></div>
-        ${monthlyPricesWarning}
         ${costVatRows(c, row)}
       </div>
       <div class="cost-total-card">
@@ -468,20 +476,28 @@ function tariffGapHtml(data) {
       ${dailyTable}`);
   }
 
+  async function fetchMonthCost(year, month) {
+    try {
+      const response = await fetch(`api?action=month_cost&year=${year}&month=${month}`);
+      const data = await response.json();
+      if (response.ok && (data?.available === false || (data?.available === true && data.cost))) return data;
+      if (typeof data?.request_id === 'string' && data.request_id) {
+        return { loadError: tr('dash.load_error_reference', { reference: data.request_id }) };
+      }
+    } catch {
+      // Une panne réseau ou une réponse non JSON produit le même message public.
+    }
+    return { loadError: tr('dash.load_error') };
+  }
+
   async function loadMonthCost(year, month) {
+    const request = ++latestMonthRequest;
     const el = document.getElementById('cost-content');
     el.innerHTML = `<div class="async-note">${tr('common.loading')}</div>`;
-    if (year === NOW_YEAR && month === NOW_MONTH && window.__INIT_COST__) {
-      renderCostContent(window.__INIT_COST__);
-      return;
-    }
-    try {
-      const res  = await fetch(`api?action=month_cost&year=${year}&month=${month}`);
-      const data = await res.json();
-      renderCostContent(data);
-    } catch (e) {
-      el.innerHTML = `<div class="async-note async-note--error">${tr('dash.load_error')}</div>`;
-    }
+    const data = year === NOW_YEAR && month === NOW_MONTH && window.__INIT_COST__
+      ? window.__INIT_COST__
+      : await fetchMonthCost(year, month);
+    if (request === latestMonthRequest) renderCostContent(data);
   }
 
   const yearCache = {};
@@ -499,7 +515,8 @@ function tariffGapHtml(data) {
       card.innerHTML = `<div class="ymc-label">${MONTH_NAMES[m-1]}</div>
         <div class="ymc-cost ymc-loading">${isFuture ? '<span class="ymc-nd">—</span>' : '…'}</div>
         <div class="ymc-kwh"></div>
-        <div class="ymc-savings"></div>`;
+        <div class="ymc-savings"></div>
+        <div class="ymc-status ymc-nd"></div>`;
       card.addEventListener('click', () => {
         navMonth = m;
         setNavMode('month');
@@ -513,15 +530,13 @@ function tariffGapHtml(data) {
         if (yearCache[key]) {
           updateYearCard(card, yearCache[key]);
         } else {
-          (async (card, m) => {
-            try {
-              const d = year === curY && m === curM && window.__INIT_COST__
-                ? window.__INIT_COST__
-                : await (await fetch(`api?action=month_cost&year=${year}&month=${m}`)).json();
-              yearCache[key] = d;
-              updateYearCard(card, d);
-            } catch { card.querySelector('.ymc-cost').innerHTML = `<span class="ymc-nd">${tr('dash.err_short')}</span>`; }
-          })(card, m);
+          const monthCost = year === curY && m === curM && window.__INIT_COST__
+            ? Promise.resolve(window.__INIT_COST__)
+            : fetchMonthCost(year, m);
+          monthCost.then(data => {
+            if (data && !data.loadError) yearCache[key] = data;
+            updateYearCard(card, data);
+          });
         }
       }
     }
@@ -531,9 +546,11 @@ function tariffGapHtml(data) {
     const costEl    = card.querySelector('.ymc-cost');
     const kwhEl     = card.querySelector('.ymc-kwh');
     const savingsEl = card.querySelector('.ymc-savings');
+    const statusEl  = card.querySelector('.ymc-status');
     costEl.classList.remove('ymc-loading');
     if (!data || !data.available) {
-      costEl.innerHTML = '<span class="ymc-nd">—</span>';
+      costEl.textContent = '—';
+      statusEl.textContent = data?.loadError || reasonText(data, 'dash.empty.electricity_reason');
     } else {
       const t       = data.cost?.total;
       const savings = data.cost?.solar_savings;
@@ -541,6 +558,9 @@ function tariffGapHtml(data) {
       const kwh     = (d.prelev_jour ?? 0) + (d.prelev_nuit ?? 0);
       costEl.textContent = t != null ? formatMoney(t) : '—';
       kwhEl.textContent  = kwh ? kwh.toFixed(1) + ' kWh' : '';
+      if (data.dynamic_unavailable_reason_key) {
+        statusEl.textContent = tr(data.dynamic_unavailable_reason_key);
+      }
       if (savingsEl) {
         savingsEl.textContent = savings != null && savings > 0 ? '☀ −' + formatMoney(savings) : '';
       }

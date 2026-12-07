@@ -438,6 +438,7 @@ return [
     // Dashboard — labels die door dashboard.js worden weergegeven (#223).
     // {cur} is het valutasymbool van het profiel: nooit een vast „€”.
     'dash.load_error' => 'Laden mislukt.',
+    'dash.load_error_reference' => 'Laden mislukt (referentie {reference}).',
     'dash.err_short'  => 'fout',
     'dash.not_loaded' => 'Gegevens niet geladen',
 
@@ -465,6 +466,7 @@ return [
     'dash.warn.no_tariff'       => 'Er geldt geen enkel tarief voor de weergegeven periode.',
     'dash.warn.tariff_gap_hint' => 'Vul uw tarieven aan onder Tarieven voor een exacte raming.',
     'dash.warn.monthly_prices_unavailable' => 'Voorlopig totaal: er zijn te weinig marktprijzen om de maandelijkse energieprijs te berekenen.',
+    'dash.warn.monthly_readings_unavailable' => 'Het totaal is voorlopig. Voor de maandberekening zijn meer gelijktijdige afnamemetingen voor T1 en T2 nodig.',
 
     'dash.period.current_month'  => 'Raming huidige maand',
     'dash.period.current_period' => 'Raming huidige periode',

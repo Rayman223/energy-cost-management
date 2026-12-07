@@ -318,8 +318,8 @@ le champ est forcé à `fixed` hors électricité. Il apparaît en retour dans `
 | `pricing_modes` | `[{from, to, days, mode}]` — mode **effectivement appliqué** à chaque sous-période. |
 | `is_mixed` | La période mêle-t-elle plusieurs modes (bascule de contrat) ? |
 | `dynamic_days` | Nombre de jours réellement facturés au prix de marché. |
-| `dynamic_unavailable_reason` | Présent seulement si des sous-périodes dynamiques ont dû retomber sur le tarif fournisseur faute de prix. |
-| `dynamic_unavailable_reason_key` | Clé d’avertissement à la racine quand des cotations absentes ou insuffisantes empêchent de calculer le prix mensuel du contrat. Le coût affiché est provisoire. |
+| `dynamic_unavailable_reason` | Motif du repli sur le tarif fournisseur quand le calcul indexé est indisponible. |
+| `dynamic_unavailable_reason_key` | Clé d’avertissement quand les cotations ou les relevés appariés T1/T2 sont insuffisants pour le calcul mensuel. Le coût affiché est provisoire. |
 | `dynamic.is_simulation` | `true` pour une simulation de tarif fixe ou dès qu’une grille mensuelle est simulée au prix du créneau, même si les prix sont indisponibles. |
 
 Pour ces deux actions et le dashboard, `dynamic` utilise
