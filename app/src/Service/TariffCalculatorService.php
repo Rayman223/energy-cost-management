@@ -117,14 +117,13 @@ final class TariffCalculatorService
      * sous-période, pas le rapport des volumes sur toute l'année.
      * Les abonnements restent séparés des registres.
      *
-     * @param list<array{kind: string, key: string, amount: float}> $lines
-     * @return array{register_costs: array<string, float>, register_costs_prorated: bool}
+     * @param list<array{kind: string, amount: float}> $lines
+     * @return array<string, float>
      */
     private function electricityRegisterCosts(array $lines, float $kwhT1, float $kwhT2): array
     {
         $amounts = ['import_t1' => 0.0, 'import_t2' => 0.0, 'export_t1' => 0.0, 'export_t2' => 0.0, 'other' => 0.0];
         $totalKwh = $kwhT1 + $kwhT2;
-        $prorated = false;
         foreach ($lines as $line) {
             $kind = ComponentKind::fromStringOrDefault($line['kind']);
             $amount = $line['amount'];
@@ -135,7 +134,6 @@ final class TariffCalculatorService
                 } else {
                     $amounts['other'] += $amount;
                 }
-                $prorated = $prorated || $line['key'] === 'energy_dynamic';
                 continue;
             }
 
@@ -149,7 +147,7 @@ final class TariffCalculatorService
             $amounts[$key] += $amount;
         }
 
-        return ['register_costs' => $amounts, 'register_costs_prorated' => $prorated];
+        return $amounts;
     }
 
     /**
@@ -324,7 +322,10 @@ final class TariffCalculatorService
         $vatIncluded = $total - $htva;
 
         // Le prix par kWh d'un registre peu consommé amplifie l'arrondi du montant.
-        $registerCosts = $energyType === 'electricity' ? $this->electricityRegisterCosts($lines, $kwhT1, $kwhT2) : [];
+        $registerCosts = $energyType === 'electricity' ? [
+            'register_costs' => $this->electricityRegisterCosts($lines, $kwhT1, $kwhT2),
+            'register_costs_prorated' => $isDynamic,
+        ] : [];
         foreach ($lines as $index => $line) {
             $lines[$index]['amount'] = round($line['amount'], 4);
         }
