@@ -1,0 +1,9 @@
+{
+  "version": "1.3.12",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.12",
+      "content": "**Dependency maintenance**\n- Update the locked phpseclib dependency from 3.0.57 to 3.0.59. CI now checks the full Composer lock file against published advisories.\n- Enable weekly Dependabot checks for pinned image references in the root Dockerfile alongside Composer packages and GitHub Actions."
+    }
+  }
+}
