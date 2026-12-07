@@ -243,9 +243,18 @@ jobs:
             diff -u "$RUNNER_TEMP/backup-expected" "$RUNNER_TEMP/backup-restored"
           done
 
+          test "$(stat -c %a backups)" = 700
+          if ! command -v setfacl >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y acl
+          fi
+          setfacl -d -m g::r-x backups
           touch -d '31 days ago' backups/energy_expired.sql.gz backups/other_expired.sql.gz
           touch -d '29 days ago' backups/energy_recent.sql.gz
           php app/scripts/backup_db.php
+          for archive in backups/energy_[0-9]*.sql.gz; do
+            test "$(stat -c %a "$archive")" = 600
+          done
           test ! -e backups/energy_expired.sql.gz
           test -f backups/other_expired.sql.gz
           test -f backups/energy_recent.sql.gz

@@ -22,9 +22,6 @@ declare(strict_types=1);
 use App\Infrastructure\Database;
 use App\Service\DatabaseBackupService;
 
-// Les archives et fichiers .part contiennent les données de tous les foyers.
-umask(0077);
-
 $config = require __DIR__ . '/../bootstrap.php';
 
 const RETENTION_DAYS = 30;
@@ -55,7 +52,7 @@ if ($lockHandle === false || !flock($lockHandle, LOCK_EX | LOCK_NB)) {
     exit(1);
 }
 
-if (!is_dir($backupDir) && !@mkdir($backupDir, 0775, true) && !is_dir($backupDir)) {
+if (!is_dir($backupDir) && !@mkdir($backupDir, 0700, true) && !is_dir($backupDir)) {
     log_error("ERREUR : impossible de créer le répertoire de backups ({$backupDir}).");
     exit(1);
 }
@@ -66,7 +63,12 @@ $dbName = (string) $config['database']['name'];
 
 $timestamp = date('Y-m-d_His');
 $finalPath = "{$backupDir}/{$dbName}_{$timestamp}.sql.gz";
-$partPath = $finalPath . '.part';
+// tempnam crée le fichier en 0600, y compris si le volume transmet une ACL par défaut.
+$partPath = tempnam($backupDir, '.part-');
+if ($partPath === false) {
+    log_error("ERREUR : impossible de créer le fichier temporaire de sauvegarde.");
+    exit(1);
+}
 
 // Purge le .part si le dump échoue en cours de route : jamais d'archive
 // tronquée laissée derrière (elle passerait pour un backup valide). Après une
@@ -77,6 +79,13 @@ register_shutdown_function(static function () use ($partPath): void {
         @unlink($partPath);
     }
 });
+
+// En cas de repli de tempnam vers le répertoire système, abandonner avant
+// d’y écrire des données. Le renommage doit rester sur le volume de sauvegarde.
+if (realpath(dirname($partPath)) !== realpath($backupDir)) {
+    log_error("ERREUR : fichier temporaire créé hors du répertoire de sauvegarde.");
+    exit(1);
+}
 
 log_line("Début du backup de la base '{$dbName}' ...");
 
