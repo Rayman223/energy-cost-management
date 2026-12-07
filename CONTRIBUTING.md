@@ -89,7 +89,9 @@ phpstan analyse --configuration=phpstan.dist.neon      # static analysis, level 
   see [`app/docs/installation.md`](app/docs/installation.md#the-test-database-databasename_test)
   to create it.
 - The CI additionally runs a JS syntax check (`node --check`) on the assets under
-  `app/public/assets/js/`.
+  `app/public/assets/js/` and runs the interaction tests with Node 20 and PHP 8.4. Run
+  `node --test tests/JavaScript/*.test.cjs` locally before changing the dashboard
+  or kWh calculator.
 
 ---
 
@@ -109,8 +111,8 @@ phpstan analyse --configuration=phpstan.dist.neon      # static analysis, level 
    files related to the change — no local configuration, no editor dotfiles.
 4. Open a PR against `main` whose body contains `Closes #<issue>`, a summary of
    the change, and the result of the local checks above.
-5. The CI runs five jobs (PHP Lint matrix, JS Syntax, PHPStan level 6, PHPUnit
-   matrix, PHPUnit integration against MariaDB). A PR is reviewed once they pass.
+5. CI checks include PHP lint, JavaScript syntax and interaction tests, PHPStan
+   level 6, PHPUnit, and PHPUnit integration against MariaDB. A PR is reviewed once they pass.
 
 ---
 

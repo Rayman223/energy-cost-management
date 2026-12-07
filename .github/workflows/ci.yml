@@ -89,6 +89,15 @@ jobs:
           done
           echo "Tous les fichiers JS passent le contrôle de syntaxe."
 
+      - name: Set up PHP for translation catalogues
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - name: Run JavaScript interaction tests
+        run: node --test tests/JavaScript/*.test.cjs
+
   static-analysis:
     name: PHPStan (level 6)
     runs-on: ubuntu-latest

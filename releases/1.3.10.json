@@ -1,0 +1,9 @@
+{
+  "version": "1.3.10",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.10",
+      "content": "**JavaScript checks**\n- CI now runs the dashboard and kWh calculator interaction tests with Node.js. The contributor guide and README describe these checks and how to run the suite locally."
+    }
+  }
+}
