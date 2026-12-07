@@ -13,6 +13,13 @@ return [
     'intro'       => 'The price a supplier advertises is only part of what you pay. A billed kilowatt-hour is made of four distinct blocks, and only one of them is genuinely open to competition. Telling them apart changes how you compare two offers.',
     'sections'    => [
         [
+            'h' => 'Use the amounts from your electricity bill',
+            'p' => [
+                'Use the billed kWh drawn from the grid and the electricity total including VAT for the same dates. Add the consumption across import registers if the bill lists them separately.',
+                'Include the energy charge, standing charge, grid charges, taxes and VAT. Use the total before deducting advance payments, and leave out solar export credits and other services.',
+            ],
+        ],
+        [
             'h' => 'The four components of a kWh',
             'p' => [
                 'On a European electricity or gas bill, the amount almost always breaks down the same way, even though the wording differs from one country and one supplier to the next.',

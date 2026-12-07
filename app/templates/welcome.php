@@ -106,10 +106,10 @@ declare(strict_types=1);
       <p><?= $this->te('landing.guides_intro') ?></p>
       <ul class="landing-guide-list">
         <?php foreach (\App\View\GuideContent::all($this->locale()) as $guide): ?>
-        <li><a href="<?= $this->e($this->url('guides/' . $guide['slug'])) ?>"><?= $this->e($guide['title']) ?></a></li>
+        <li><a href="<?= $this->e($this->localizedUrl('guides/' . $guide['slug'])) ?>"><?= $this->e($guide['title']) ?></a></li>
         <?php endforeach; ?>
       </ul>
-      <a class="landing-link" href="<?= $this->e($this->url('guides')) ?>"><?= $this->te('landing.guides_link') ?></a>
+      <a class="landing-link" href="<?= $this->e($this->localizedUrl('guides')) ?>"><?= $this->te('landing.guides_link') ?></a>
     </section>
 
     <section class="landing-privacy">
@@ -121,7 +121,7 @@ declare(strict_types=1);
   <footer class="landing-footer">
     <a href="<?= $this->e($this->url('stats')) ?>"><?= $this->te('nav.stats') ?></a>
     &middot;
-    <a href="<?= $this->e($this->url('guides')) ?>"><?= $this->te('guides.title') ?></a>
+    <a href="<?= $this->e($this->localizedUrl('guides')) ?>"><?= $this->te('guides.title') ?></a>
     &middot;
     <a href="<?= $this->e($this->url('terms')) ?>"><?= $this->te('legal.terms') ?></a>
     &middot;

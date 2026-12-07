@@ -1,0 +1,9 @@
+{
+  "version": "1.3.7",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.7",
+      "content": "**Dashboard**\n- Show the average electricity cost per kWh for peak and off-peak hours alongside the overall rate when the monthly bill uses a dual-rate tariff. Each rate includes its share of fixed charges and excludes export credits. Keep full precision when splitting costs so that the rates remain accurate even when one register records very little consumption. Show the indexed-energy note when the calculation uses indexed pricing.\n\n**Documentation and tests**\n- Document the per-register electricity rates in the API and add regression tests for the calculation and dashboard display."
+    }
+  }
+}

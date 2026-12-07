@@ -36,9 +36,9 @@ final class LandingContentTest extends TestCase
     /**
      * @param array{households: int, countries: int}|null $coverage
      */
-    private function render(?array $coverage): string
+    private function render(?array $coverage, string $locale = 'fr'): string
     {
-        $view = ViewFactory::create(\dirname(__DIR__, 3) . '/app/templates', 'fr');
+        $view = ViewFactory::create(\dirname(__DIR__, 3) . '/app/templates', $locale);
 
         return $view->render('welcome', [
             'available'     => ['fr', 'en'],
@@ -47,9 +47,9 @@ final class LandingContentTest extends TestCase
             'adsenseClient' => null,
             'coverage'      => $coverage,
             'meta'          => PageMeta::indexable(
-                ['seo' => ['base_url' => 'https://energy-cost.eu'], 'i18n' => ['available' => ['fr']]],
+                ['seo' => ['base_url' => 'https://energy-cost.eu'], 'i18n' => ['available' => ['fr', 'nl', 'en', 'de']]],
                 '',
-                'fr',
+                $locale,
                 'Résumé.',
             ),
         ]);
@@ -57,12 +57,18 @@ final class LandingContentTest extends TestCase
 
     public function testTheLandingLinksToStatsAndToEveryGuide(): void
     {
-        $html = $this->render(['households' => 42, 'countries' => 3]);
+        $_SERVER['SCRIPT_NAME'] = '/energy/index.php';
 
-        self::assertStringContainsString('href="/stats"', $html);
-        self::assertStringContainsString('href="/guides"', $html);
-        foreach (GuideContent::SLUGS as $slug) {
-            self::assertStringContainsString('href="/guides/' . $slug . '"', $html);
+        foreach (['fr', 'nl', 'en', 'de'] as $locale) {
+            $html = $this->render(['households' => 42, 'countries' => 3], $locale);
+
+            self::assertStringContainsString('href="/energy/stats"', $html);
+            self::assertStringNotContainsString('href="/energy/stats?lang=', $html);
+            self::assertStringContainsString('href="/energy/guides?lang=' . $locale . '"', $html);
+            foreach (GuideContent::SLUGS as $slug) {
+                self::assertStringContainsString('href="/energy/guides/' . $slug . '?lang=' . $locale . '"', $html);
+                self::assertStringNotContainsString('href="/energy/guides/' . $slug . '"', $html);
+            }
         }
     }
 
@@ -92,7 +98,7 @@ final class LandingContentTest extends TestCase
 
         self::assertStringContainsString('<h1>', $html);
         self::assertStringNotContainsString('landing-figure-value', $html);
-        self::assertStringContainsString('href="/guides"', $html);
+        self::assertStringContainsString('href="/guides?lang=fr"', $html);
     }
 
     public function testTheLandingIsIndexable(): void

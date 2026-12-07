@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * Un guide (#85). Le texte vient de `app/content/guides/<slug>/<locale>.php`
  * via {@see \App\View\GuideContent} ; ce template ne décide que de la mise en
@@ -16,6 +18,7 @@
  * @var ?string             $adsenseClient Identifiant éditeur AdSense
  * @var ?\App\Seo\PageMeta  $meta          Métadonnées de référencement (#84)
  */
+$hasCalculator = $guide['slug'] === 'kwh-price';
 ?>
 <!DOCTYPE html>
 <html lang="<?= $this->e($this->locale()) ?>">
@@ -30,7 +33,7 @@
 <body>
 <div class="wrap">
   <div class="legal-topbar">
-    <a href="<?= $this->e($this->url('guides')) ?>"><?= $this->te('guides.back') ?></a>
+    <a href="<?= $this->e($this->localizedUrl('guides')) ?>"><?= $this->te('guides.back') ?></a>
     &nbsp;·&nbsp;
     <?= $this->partial('_lang-switcher', ['available' => $available]) ?>
   </div>
@@ -38,6 +41,10 @@
   <h1><?= $this->e($guide['title']) ?></h1>
   <?php if ($guide['intro'] !== ''): ?>
   <p class="guide-intro"><?= $this->e($guide['intro']) ?></p>
+  <?php endif; ?>
+
+  <?php if ($hasCalculator): ?>
+  <?= $this->partial('_kwh-calculator') ?>
   <?php endif; ?>
 
   <?php foreach ($guide['sections'] as $section): ?>
@@ -54,23 +61,21 @@
   <?php endif; ?>
   <?php endforeach; ?>
 
-  <?php // Maillage interne : un guide doit mener quelque part, sans quoi il ne
-        // sert ni au lecteur ni au crawl. ?>
-  <div class="guide-cta">
-    <p><?= $this->te('guides.cta_stats') ?></p>
-    <a class="guide-cta-link" href="<?= $this->e($this->url('stats')) ?>"><?= $this->te('nav.stats') ?></a>
-  </div>
-
   <div class="guide-more">
-    <h2><?= $this->te('guides.other_title') ?></h2>
+    <h2><?= $this->te($hasCalculator ? 'guides.kwh.related' : 'guides.other_title') ?></h2>
     <ul>
       <?php foreach (\App\View\GuideContent::SLUGS as $slug): ?>
       <?php if ($slug === $guide['slug']) { continue; } ?>
       <?php $other = \App\View\GuideContent::load($slug, $this->locale()); ?>
       <?php if ($other === null) { continue; } ?>
-      <li><a href="<?= $this->e($this->url('guides/' . $slug)) ?>"><?= $this->e($other['title']) ?></a></li>
+      <li><a href="<?= $this->e($this->localizedUrl('guides/' . $slug)) ?>"><?= $this->e($other['title']) ?></a></li>
       <?php endforeach; ?>
     </ul>
+  </div>
+
+  <div class="guide-cta">
+    <p><?= $this->te('guides.cta_stats') ?></p>
+    <a class="guide-cta-link" href="<?= $this->e($this->url('stats')) ?>"><?= $this->te('nav.stats') ?></a>
   </div>
 
   <div class="legal-footer">
@@ -78,5 +83,8 @@
   </div>
 </div>
 <script defer src="<?= \App\Support\Assets::url('assets/js/lang-switcher.js') ?>"></script>
+<?php if ($hasCalculator): ?>
+<script defer src="<?= \App\Support\Assets::url('assets/js/kwh-calculator.js') ?>"></script>
+<?php endif; ?>
 </body>
 </html>

@@ -182,6 +182,14 @@ final class TariffCalculatorServiceTest extends TestCase
         self::assertNull($r['net_cost_per_kwh']);
     }
 
+    public function testCustomLineKeyDoesNotMarkFixedPricingAsIndexed(): void
+    {
+        $tariff = $this->calcTariff($this->electricityTariff() + ['energy_dynamic' => 0.02]);
+        $r = $this->calc->calculateElectricityCost(100.0, 50.0, 0.0, 0.0, 30, $tariff);
+
+        self::assertFalse($r['register_costs_prorated']);
+    }
+
     public function testDynamicNetCostPerKwhCoversTheIndexedEnergy(): void
     {
         $r = $this->calc->calculateElectricityCostDynamic(
@@ -196,6 +204,7 @@ final class TariffCalculatorServiceTest extends TestCase
 
         // Part énergie fournisseur (10 + 4) remplacée par 30 € indexés : 43.10 − 14 + 30 = 59.10.
         self::assertEqualsWithDelta(59.10 / 150.0, $r['net_cost_per_kwh'], self::DELTA);
+        self::assertTrue($r['register_costs_prorated']);
     }
 
     public function testSolarSelfConsumption(): void

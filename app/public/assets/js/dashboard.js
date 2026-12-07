@@ -258,6 +258,10 @@ function tariffGapHtml(data) {
     const monthlyPricesWarning = data.dynamic_unavailable_reason_key
       ? `<div class="tariff-warn">${escapeHtml(tr(data.dynamic_unavailable_reason_key))}</div>`
       : '';
+    const registerRates = c.net_cost_per_kwh_by_register;
+    const registerRateHint = registerRates
+      ? tr('dash.total.register_rate_hint') + (c.register_costs_prorated ? ' ' + tr('dash.total.register_rate_indexed_hint') : '')
+      : '';
 
     el.innerHTML = tariffGapHtml(data) + `<div class="cost-wrap">
       <div class="cost-lines">
@@ -294,6 +298,12 @@ function tariffGapHtml(data) {
           <div class="cost-total-amount">${formatMoney(c.total)}</div>
           ${c.net_cost_per_kwh != null ? `
           <div class="cost-total-unit" title="${escapeHtml(tr('dash.total.net_per_kwh_hint'))}">${tr('dash.total.net_per_kwh', { rate: formatRate(c.net_cost_per_kwh) })}</div>
+          ` : ''}
+          ${registerRates ? `
+          <div class="cost-total-unit" title="${escapeHtml(registerRateHint)}">
+            <div>${tr('dash.total.register_rate_t1', { rate: registerRates.t1 == null ? '—' : formatRate(registerRates.t1) })}</div>
+            <div>${tr('dash.total.register_rate_t2', { rate: registerRates.t2 == null ? '—' : formatRate(registerRates.t2) })}</div>
+          </div>
           ` : ''}
         </div>
         <div class="cost-total-meta">

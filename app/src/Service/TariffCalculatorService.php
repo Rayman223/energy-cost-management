@@ -71,7 +71,6 @@ final class TariffCalculatorService
         $solar  = $this->solarInfo($tariff, $kwhT1, $kwhT2, $kwhExportT1, $kwhExportT2, $kwhSolar);
 
         $breakdown = array_merge($result, $solar);
-        $breakdown += $this->electricityRegisterCosts($result, $kwhT1, $kwhT2);
         $breakdown['net_cost_per_kwh'] = self::netCostPerKwh($breakdown);
 
         return $breakdown;
@@ -107,7 +106,6 @@ final class TariffCalculatorService
         $solar  = $this->solarInfo($tariff, $kwhT1, $kwhT2, $kwhExportT1, $kwhExportT2, $kwhSolar);
 
         $breakdown = array_merge(['mode' => 'dynamic'], $result, $solar);
-        $breakdown += $this->electricityRegisterCosts($result, $kwhT1, $kwhT2);
         $breakdown['net_cost_per_kwh'] = self::netCostPerKwh($breakdown);
 
         return $breakdown;
@@ -119,28 +117,23 @@ final class TariffCalculatorService
      * sous-période, pas le rapport des volumes sur toute l'année.
      * Les abonnements restent séparés des registres.
      *
-     * @param array<string, mixed> $cost
-     * @return array{register_costs: array<string, float>, register_costs_prorated: bool}
+     * @param list<array{kind: string, amount: float}> $lines
+     * @return array<string, float>
      */
-    private function electricityRegisterCosts(array $cost, float $kwhT1, float $kwhT2): array
+    private function electricityRegisterCosts(array $lines, float $kwhT1, float $kwhT2): array
     {
         $amounts = ['import_t1' => 0.0, 'import_t2' => 0.0, 'export_t1' => 0.0, 'export_t2' => 0.0, 'other' => 0.0];
         $totalKwh = $kwhT1 + $kwhT2;
-        $prorated = false;
-        /** @var list<array<string, mixed>> $lines */
-        $lines = $cost['lines'] ?? [];
         foreach ($lines as $line) {
-            $kind = ComponentKind::fromStringOrDefault((string) $line['kind']);
-            $amount = (float) $line['amount'];
+            $kind = ComponentKind::fromStringOrDefault($line['kind']);
+            $amount = $line['amount'];
             if ($kind === ComponentKind::EnergyFlat || $kind === ComponentKind::PerKwh) {
                 if ($totalKwh > 0.0) {
-                    $partT1 = $amount * $kwhT1 / $totalKwh;
-                    $amounts['import_t1'] += $partT1;
-                    $amounts['import_t2'] += $amount - $partT1;
+                    $amounts['import_t1'] += $amount * $kwhT1 / $totalKwh;
+                    $amounts['import_t2'] += $amount * $kwhT2 / $totalKwh;
                 } else {
                     $amounts['other'] += $amount;
                 }
-                $prorated = $prorated || ($line['key'] ?? null) === 'energy_dynamic';
                 continue;
             }
 
@@ -154,7 +147,7 @@ final class TariffCalculatorService
             $amounts[$key] += $amount;
         }
 
-        return ['register_costs' => $amounts, 'register_costs_prorated' => $prorated];
+        return $amounts;
     }
 
     /**
@@ -201,7 +194,7 @@ final class TariffCalculatorService
      */
     public function calculateGasCost(float $kwh, int $days, array $tariff, ?float $monthsOverride = null): array
     {
-        $result = $this->computeLines($tariff, ['kwh_t1' => $kwh], $days, null, 'electricity', $monthsOverride);
+        $result = $this->computeLines($tariff, ['kwh_t1' => $kwh], $days, null, 'gas', $monthsOverride);
         $result['kwh'] = round($kwh, 3);
 
         return $result;
@@ -272,7 +265,7 @@ final class TariffCalculatorService
                 'quantity' => round($totalKwh, 3),
                 'unit'     => Currency::symbol($currency) . '/kWh',
                 'rate'     => $totalKwh > 0.0 ? round($dynamicEnergyTtc / $totalKwh, 6) : null,
-                'amount'   => round($dynamicEnergyTtc, 4),
+                'amount'   => $dynamicEnergyTtc,
             ];
             $total       += $dynamicEnergyTtc;
             $energyTotal += $dynamicEnergyTtc;
@@ -315,7 +308,7 @@ final class TariffCalculatorService
                 'quantity' => round($quantity, 4),
                 'unit'     => $kind->unit($energyType, $currency),
                 'rate'     => $rate,
-                'amount'   => round($amount, 4),
+                'amount'   => $amount,
             ];
 
             $total += $amount;
@@ -328,6 +321,15 @@ final class TariffCalculatorService
         $htva        = $total / (1.0 + $vatRate / 100.0);
         $vatIncluded = $total - $htva;
 
+        // Le prix par kWh d'un registre peu consommé amplifie l'arrondi du montant.
+        $registerCosts = $energyType === 'electricity' ? [
+            'register_costs' => $this->electricityRegisterCosts($lines, $kwhT1, $kwhT2),
+            'register_costs_prorated' => $isDynamic,
+        ] : [];
+        foreach ($lines as $index => $line) {
+            $lines[$index]['amount'] = round($line['amount'], 4);
+        }
+
         return [
             'lines'        => $lines,
             'total'        => round($total, 2),
@@ -335,7 +337,7 @@ final class TariffCalculatorService
             'vat_included' => round($vatIncluded, 2),
             'vat_rate'     => $vatRate,
             'energy_total' => round($energyTotal, 2),
-        ];
+        ] + $registerCosts;
     }
 
     /**

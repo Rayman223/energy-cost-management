@@ -117,11 +117,13 @@ The format is *Auto ads*: a single asynchronous script in `<head>`, Google picks
 the placements. Ads are served on the public and application pages, never on the
 error or sign-in pages (program policy: no ads on pages without content).
 
-Enabling advertising widens the Content-Security-Policy. It allows Google's ad
-and consent origins, adds `'unsafe-inline'` to `style-src` for styles injected
-by Auto ads and the CMP, and allows advertiser images over HTTPS in `img-src`.
-`script-src` remains restricted to its listed sources. Turning `adsense.enabled`
-back to `false` restores the strict policy. See `App\Http\SecurityHeaders`.
+Enabling advertising allows pages to use a wider Content-Security-Policy.
+This policy allows Google's ad and consent origins, adds `'unsafe-inline'` to
+`style-src` for styles injected by Auto ads and the CMP, and allows advertiser
+images over HTTPS in `img-src`. `script-src` remains restricted to its listed
+sources. The kWh guide keeps the strict policy and omits the AdSense script.
+Turning `adsense.enabled` back to `false` restores the
+strict policy across the site. See `App\Http\SecurityHeaders`.
 
 ---
 
@@ -359,6 +361,19 @@ curl -s https://example.tld/sitemap.xml | head
 the configured canonical URL, the locales in `i18n.available`, and — for the
 `/stats?country=…` entries — the countries whose aggregates actually clear the
 anonymity threshold.
+
+To measure how the Belgian guides perform, use the domain property after
+deployment. Inspect the live version and Google-selected canonical of the
+French and Dutch variants of the homepage, `/guides/kwh-price` and
+`/guides/fixed-vs-dynamic`, with `?lang=fr` or `?lang=nl`.
+
+In **Performance → Search results**, export the 28 days before deployment and
+compare with the first 28 complete days after deployment. Use the same non-brand
+query filter for both periods, excluding the site name, domain and brand
+variants. Record impressions, clicks and leading queries by canonical page URL
+(for the language) and by country. Search Console omits some anonymized queries.
+If production already measures the journey, record guide views, completed
+calculations and app-link clicks by language for the same periods.
 
 ### 8.4 `ads.txt` (AdSense only)
 
