@@ -456,7 +456,7 @@ change is needed to run it. Creating it:
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push/PR:
 PHP lint (8.4), **PHPStan level 6**, **PHPUnit** (unit + integration
-against MariaDB), and a **JS syntax check** (`node --check`).
+against MariaDB), and **JavaScript syntax and interaction tests** (`node --check` and `node --test`).
 
 ### Exercising `/stats` locally
 
