@@ -1,0 +1,9 @@
+{
+  "version": "1.3.8",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.8",
+      "content": "**Security maintenance**\n- Clarify when blocked accounts lose browser access, how the guard retries after a database failure, and how this differs from API token authentication.\n- Separate the session status decision from the HTTP response and add regression tests for cache expiry, database failure and account removal.\n- Document the enforced Content Security Policy with and without AdSense, including the allowances for consent styles and advertiser images. Strengthen policy tests for those settings."
+    }
+  }
+}

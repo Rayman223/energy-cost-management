@@ -117,12 +117,13 @@ The format is *Auto ads*: a single asynchronous script in `<head>`, Google picks
 the placements. Ads are served on the public and application pages, never on the
 error or sign-in pages (program policy: no ads on pages without content).
 
-Enabling advertising **widens the Content-Security-Policy**: Google's ad and
-consent origins are allowed, and `style-src` gains `'unsafe-inline'` because Auto
-ads and the CMP inject their own inline styles. `script-src` never allows inline
-code. The kWh guide uses the strict policy so its bill fields are handled by
-first-party scripts. Turning `adsense.enabled` back to `false` restores the strict policy — see
-`App\Http\SecurityHeaders`.
+Enabling advertising allows pages to use a wider Content-Security-Policy.
+This policy allows Google's ad and consent origins, adds `'unsafe-inline'` to
+`style-src` for styles injected by Auto ads and the CMP, and allows advertiser
+images over HTTPS in `img-src`. `script-src` remains restricted to its listed
+sources. The kWh guide keeps the strict policy and omits the AdSense script.
+Turning `adsense.enabled` back to `false` restores the
+strict policy across the site. See `App\Http\SecurityHeaders`.
 
 ---
 

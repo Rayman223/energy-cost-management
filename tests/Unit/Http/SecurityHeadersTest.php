@@ -13,15 +13,14 @@ final class SecurityHeadersTest extends TestCase
     {
         $csp = SecurityHeaders::contentSecurityPolicy();
 
-        // CSP enforced (jamais Report-Only) et stricte : aucune source inline.
-        self::assertStringNotContainsString('Report-Only', $csp);
         self::assertStringContainsString("script-src 'self' https://cdn.jsdelivr.net;", $csp);
         self::assertStringContainsString("style-src 'self' https://fonts.googleapis.com;", $csp);
+        self::assertStringContainsString("img-src 'self' data:;", $csp);
         self::assertStringNotContainsString("'nonce-", $csp);
         self::assertStringNotContainsString("'unsafe-inline'", $csp);
         self::assertStringContainsString("frame-ancestors 'none'", $csp);
         self::assertStringContainsString("default-src 'self'", $csp);
-        // Sans publicité, aucune origine tierce ni cadre autorisé (#185).
+        // Sans publicité, les origines et cadres AdSense sont absents.
         self::assertStringNotContainsString('googlesyndication', $csp);
         self::assertStringNotContainsString('frame-src', $csp);
     }
@@ -39,11 +38,9 @@ final class SecurityHeadersTest extends TestCase
         self::assertStringContainsString('https://fundingchoicesmessages.google.com', $csp);
         self::assertStringContainsString("img-src 'self' data: https:;", $csp);
         self::assertStringContainsString("connect-src 'self' https://pagead2.googlesyndication.com", $csp);
-        // Concession assumée et circonscrite : les styles inline d'Auto ads et
-        // du CMP. `script-src` reste sans inline, la CSP reste enforced.
+        // Auto ads et le CMP utilisent des styles inline.
         self::assertStringContainsString("style-src 'self' https://fonts.googleapis.com 'unsafe-inline';", $csp);
-        self::assertStringNotContainsString("script-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'", $csp);
-        self::assertStringNotContainsString('Report-Only', $csp);
+        self::assertDoesNotMatchRegularExpression("/\bscript-src [^;]*'unsafe-inline'/", $csp);
         self::assertStringContainsString("frame-ancestors 'none'", $csp);
     }
 
