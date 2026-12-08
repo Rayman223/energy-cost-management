@@ -1,0 +1,9 @@
+{
+  "version": "1.3.16",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.16",
+      "content": "**Electricity cost diagnostics**\n- Show a provisional-cost warning when too few paired T1 and T2 readings prevent a monthly indexed estimate. Display the reason for missing or provisional electricity costs in the monthly detail and annual overview.\n- Display the request reference for electricity cost loading errors and keep the latest month's result visible when requests finish out of order.\n- Document the fallback fields in the API contract and add regression tests for missing paired readings, dashboard warnings, and loading failures."
+    }
+  }
+}

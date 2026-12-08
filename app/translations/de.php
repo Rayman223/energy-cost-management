@@ -438,6 +438,7 @@ return [
     // Dashboard — clientseitig von dashboard.js gerenderte Bezeichnungen (#223).
     // {cur} ist das Währungssymbol des Profils, niemals ein festes „€“.
     'dash.load_error' => 'Laden fehlgeschlagen.',
+    'dash.load_error_reference' => 'Fehler beim Laden (Referenz {reference}).',
     'dash.err_short'  => 'Fehler',
     'dash.not_loaded' => 'Daten nicht geladen',
 
@@ -465,6 +466,7 @@ return [
     'dash.warn.no_tariff'       => 'Für den angezeigten Zeitraum gilt kein Tarif.',
     'dash.warn.tariff_gap_hint' => 'Vervollständigen Sie Ihre Tarife unter Tarife für eine genaue Schätzung.',
     'dash.warn.monthly_prices_unavailable' => 'Vorläufiger Gesamtbetrag: Für die Berechnung des monatlichen Energiepreises liegen zu wenige Marktpreise vor.',
+    'dash.warn.monthly_readings_unavailable' => 'Der Gesamtbetrag ist vorläufig. Für die Monatsberechnung sind weitere zeitgleiche T1- und T2-Bezugsmesswerte erforderlich.',
 
     'dash.period.current_month'  => 'Schätzung laufender Monat',
     'dash.period.current_period' => 'Schätzung laufender Zeitraum',

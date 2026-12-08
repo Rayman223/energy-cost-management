@@ -448,6 +448,7 @@ return [
     // Dashboard — libellés rendus côté client par dashboard.js (#223).
     // {cur} est le symbole de la devise du profil : jamais « € » en dur.
     'dash.load_error' => 'Erreur de chargement.',
+    'dash.load_error_reference' => 'Erreur de chargement (référence {reference}).',
     'dash.err_short'  => 'err',
     'dash.not_loaded' => 'Données non chargées',
 
@@ -475,6 +476,7 @@ return [
     'dash.warn.no_tariff'       => 'Aucune grille tarifaire n\'est en vigueur sur la période affichée.',
     'dash.warn.tariff_gap_hint' => 'Complétez vos grilles dans Tarifs pour une estimation exacte.',
     'dash.warn.monthly_prices_unavailable' => 'Total provisoire : les cotations de marché sont insuffisantes pour calculer le prix mensuel de l’énergie.',
+    'dash.warn.monthly_readings_unavailable' => 'Le total est provisoire. Le calcul du prix mensuel nécessite davantage de relevés de prélèvement T1 et T2 au même horodatage.',
 
     'dash.period.current_month'  => 'Estimation mois en cours',
     'dash.period.current_period' => 'Estimation période en cours',

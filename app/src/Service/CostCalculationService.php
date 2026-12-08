@@ -1415,7 +1415,7 @@ final class CostCalculationService
             // repasse intégralement au tarif fournisseur, motif à l'appui, plutôt que
             // de disparaître du dashboard le temps qu'un cron rattrape les prix.
             return $strict
-                ? ['available' => false, 'reason' => $series['reason']]
+                ? ['available' => false] + $series
                 : $this->classicResponse($deltas, $segments, $days, $quantities, $series['reason'], $series['reason_key'] ?? null);
         }
 
@@ -2022,7 +2022,10 @@ final class CostCalculationService
 
         $hourlyImport = $this->legacyRepo->getHourlyImportDeltas($from, $to);
         if ($hourlyImport === []) {
-            return ['reason' => 'Pas de relevés horaires sur la période.'];
+            return [
+                'reason' => 'Pas assez de relevés de prélèvement T1 et T2 appariés sur la période.',
+                'reason_key' => 'dash.warn.monthly_readings_unavailable',
+            ];
         }
 
         $resolved = $this->monthlyIndexedPrices($from, $to, $to1, $indexedGrid);
