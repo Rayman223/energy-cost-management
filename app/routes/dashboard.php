@@ -53,6 +53,7 @@ $deltas       = null;
 $cards        = [];
 $cost         = null;
 $gasCostData  = null;
+$gasCurrentCost = null;
 $gasLatest    = null;
 $waterLatest  = null;
 $waterCostData = null;
@@ -220,6 +221,11 @@ try {
         $waterInitMonth = (int) $waterPeriod->format('n');
     }
     $waterCostData = $costSvc->estimateMonthWater($waterInitYear, $waterInitMonth);
+    // Le détail gaz peut s'ouvrir sur un mois passé, tandis que la synthèse
+    // annonce toujours le mois en cours. Réutiliser l'estimation si elle concorde.
+    $gasCurrentCost = $gasInitYear === $currentYear && $gasInitMonth === $currentMonth
+        ? $gasCostData
+        : $costSvc->estimateMonthGas($currentYear, $currentMonth);
 } catch (\Throwable $e) {
     ServerError::log($e, 'dashboard/data');
     $dashboardUnavailable = true;
@@ -233,6 +239,7 @@ echo $view->render('dashboard', [
     'cards'        => $cards,
     'cost'         => $cost,
     'gasCostData'  => $gasCostData,
+    'gasCurrentCost' => $gasCurrentCost,
     'gasLatest'    => $gasLatest,
     'waterLatest'  => $waterLatest,
     'waterCostData' => $waterCostData,

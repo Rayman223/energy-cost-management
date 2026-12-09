@@ -10,6 +10,7 @@ declare(strict_types=1);
  * @var list<array<string,mixed>> $cards
  * @var array<string,mixed>|null $cost
  * @var array<string,mixed>|null $gasCostData
+ * @var array<string,mixed>|null $gasCurrentCost
  * @var array<string,mixed>|null $gasLatest
  * @var array<string,mixed>|null $waterLatest
  * @var array<string,mixed>|null $waterCostData
@@ -68,20 +69,34 @@ $deltaBadge = function (?float $pct, bool $lowerIsBetter, bool $isNew = false, b
         . $this->num($pct, $isCapped ? 0 : 1) . ' %</span> '
         . '<span class="card-delta-ref">' . $this->te('dash.card.vs_prev_period') . '</span></div>';
 };
+
+$energyLabels = [
+    'electricity' => $this->t('meters.energy.electricity'),
+    'gas' => $this->t('meters.energy.gas'),
+    'water' => $this->t('meters.energy.water'),
+];
+$cardsByKey = array_column($cards, null, 'key');
+$imports = array_filter([$cardsByKey['import_t1']['value'] ?? null, $cardsByKey['import_t2']['value'] ?? null], 'is_numeric');
+$monthlyUsage = [
+    'electricity' => $imports === [] ? null : array_sum($imports),
+    'gas' => $cardsByKey['gas']['value'] ?? null,
+    'water' => $cardsByKey['water']['value'] ?? null,
+];
+$monthlyCosts = ['electricity' => $cost ?? null, 'gas' => $gasCurrentCost ?? null];
 ?>
 <!DOCTYPE html>
 <html lang="<?= $this->e($this->locale()) ?>">
 <head>
 <?= $this->partial('_head', [
     'title'       => \App\Support\AppName::NAME,
-    'css'         => ['assets/css/app-header.css', 'assets/css/lang-switcher.css', 'assets/css/dashboard.css'],
+    'css'         => ['assets/css/app-header.css', 'assets/css/lang-switcher.css', 'assets/css/dashboard.css', 'assets/css/dashboard-overview.css'],
     'preconnects' => ['https://cdn.jsdelivr.net'],
     'adsenseClient' => $adsenseClient ?? null,
 ]) ?>
 <!-- defer : ne bloque pas le parsing du HTML ; s'exécute avant dashboard.js (aussi defer, ordre du document préservé). -->
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 </head>
-<body>
+<body class="dashboard-page">
 <div class="wrap">
 
   <!-- ── Header ─────────────────────────────────────────────────────────── -->
@@ -95,16 +110,92 @@ $deltaBadge = function (?float $pct, bool $lowerIsBetter, bool $isNew = false, b
       'timezone'    => $clockTimezone ?? null,
   ]) ?>
 
+<main class="dashboard-main">
+  <h1><?= $this->te('nav.dashboard') ?></h1>
   <?php if ($dashboardUnavailable): ?>
   <div class="error-banner">
     <strong>⚠ <?= $this->te('error.temporary') ?></strong>
   </div>
   <?php endif; ?>
 
-  <!-- Le widget « temps réel » a été retiré (P4, #47) : le serveur communautaire
-       ne peut pas atteindre les compteurs sur le LAN des membres. Les index
-       arrivent par push (agent → API) ou saisie manuelle. -->
+  <h2 id="dashboard-overview-title"><?= $this->te('dash.overview.month') ?></h2>
+  <div class="dashboard-tabs" id="dashboard-tabs" aria-labelledby="dashboard-overview-title">
+    <?php foreach ($energyLabels as $energy => $label):
+        $id = 'dashboard-' . $this->e($energy);
+        $usage = $monthlyUsage[$energy];
+        $estimate = $monthlyCosts[$energy] ?? null;
+        $amount = $estimate['cost']['total'] ?? null;
+        $displayCost = null;
+        if (!empty($estimate['mixed_currencies'])) {
+            $displayCost = $this->t('dash.annual.expenses_mixed');
+        } elseif (($estimate['available'] ?? false) && is_numeric($amount)) {
+            $money = ['cost' => $this->money((float) $amount, (string) ($estimate['currency'] ?? $currency ?? 'EUR'))];
+            $displayCost = match (true) {
+                !empty($estimate['tariff_gap']), isset($estimate['dynamic_unavailable_reason_key']) => $this->t('dash.overview.partial_cost', $money),
+                !empty($estimate['is_projection']) => $this->t('dash.overview.projected_cost', $money),
+                default => $this->t('dash.overview.estimated_cost', $money),
+            };
+        }
+        $card = $cardsByKey[$energy] ?? null;
+    ?>
+    <a class="dashboard-tab" id="<?= $id ?>-tab" href="#<?= $id ?>" aria-controls="<?= $id ?>" aria-labelledby="<?= $id ?>-label" aria-describedby="<?= $id ?>-summary">
+      <span class="dashboard-tab-label">
+        <?= $this->partial('energy-tab-icon', ['energy' => $energy]) ?>
+        <span id="<?= $id ?>-label"><?= $this->e($label) ?></span>
+      </span>
+      <div id="<?= $id ?>-summary">
+        <?php if ($usage !== null): ?>
+        <div class="dashboard-tab-value"><?= $fmt($usage, $energy === 'electricity' ? 1 : 3, $energy === 'electricity' ? 'kWh' : 'm³') ?></div>
+        <?php if ($energy === 'electricity'): ?>
+        <div class="dashboard-tab-meta"><?= $this->te('dash.overview.grid_import') ?></div>
+        <?php endif; ?>
+        <?php else: ?>
+        <div class="dashboard-tab-meta"><?= $this->te('dash.overview.usage_unavailable') ?></div>
+        <?php endif; ?>
+        <?php if (array_key_exists($energy, $monthlyCosts)): ?>
+        <div class="dashboard-tab-meta"><?= $displayCost !== null ? $this->e($displayCost) : $this->te('dash.overview.cost_unavailable') ?></div>
+        <?php endif; ?>
+        <?php if ($card !== null): ?>
+        <?= $deltaBadge($card['delta_display_pct'], $card['lower_is_better'], $card['is_new'], $card['delta_is_capped']) ?>
+        <?php endif; ?>
+      </div>
+    </a>
+    <?php endforeach; ?>
+    <a class="dashboard-tab" id="dashboard-annual-tab" href="#dashboard-annual" aria-controls="dashboard-annual" aria-labelledby="dashboard-annual-label" aria-describedby="dashboard-annual-summary" data-default-tab>
+      <span class="dashboard-tab-label"><span aria-hidden="true">📊</span> <span id="dashboard-annual-label"><?= $this->te('dash.annual.title') ?></span></span>
+      <div id="dashboard-annual-summary" role="status">
+        <div class="dashboard-tab-value" id="dashboard-annual-amount">…</div>
+        <div class="dashboard-tab-meta"><?= $this->te('dash.annual.expenses', ['year' => $initYear]) ?></div>
+        <div class="dashboard-tab-meta" id="dashboard-annual-note"><?= $this->te('common.loading') ?></div>
+      </div>
+    </a>
+  </div>
 
+<section class="dashboard-panel" id="dashboard-annual" aria-labelledby="dashboard-annual-title">
+  <!-- ── Consommation annuelle (#41) ───────────────────────────────────── -->
+  <!-- Rendu côté client, comme les blocs de coûts : une estimation électricité
+       sur 365 jours déclenche le découpage tarifaire et, sous contrat dynamique,
+       la résolution d'une série de prix quart-horaire sur l'année. Trop lourd
+       pour être calculé à CHAQUE chargement du dashboard — d'où l'appel
+       paresseux à api?action=annual_consumption après le premier rendu. -->
+  <div class="section-header">
+    <h2 class="dashboard-panel-title" id="dashboard-annual-title"><?= $this->te('dash.annual.title') ?></h2>
+    <span class="section-line"></span>
+    <div class="month-nav">
+      <button class="month-nav-btn" id="annual-nav-prev" title="<?= $this->te('dash.nav.prev_year') ?>">&#8592;</button>
+      <span class="month-nav-current" id="annual-nav-label">…</span>
+      <button class="month-nav-btn" id="annual-nav-next" title="<?= $this->te('dash.nav.next_year') ?>">&#8594;</button>
+    </div>
+  </div>
+
+  <div id="annual-content">
+    <div class="async-note"><?= $this->te('common.loading') ?></div>
+  </div>
+
+</section>
+
+<section class="dashboard-panel" id="dashboard-electricity" aria-labelledby="dashboard-electricity-title">
+  <h2 class="dashboard-panel-title" id="dashboard-electricity-title"><?= $this->e($energyLabels['electricity']) ?></h2>
   <!-- ── Monthly deltas ────────────────────────────────────────────────── -->
   <div class="section-header">
     <span class="section-title"><?= $this->te('dash.month') ?></span>
@@ -120,7 +211,9 @@ $deltaBadge = function (?float $pct, bool $lowerIsBetter, bool $isNew = false, b
   <!-- Cards composées par DashboardCardsService : la card solaire est absente de
        $cards (et non masquée en CSS) quand aucune production n'est disponible. -->
   <div class="cards cards-auto">
-    <?php foreach ($cards as $card): ?>
+    <?php foreach ($cards as $card):
+        if (in_array($card['key'], ['gas', 'water'], true)) continue;
+    ?>
     <div class="card <?= $this->e((string) $card['tone']) ?>">
       <div class="card-label"><span class="dot <?= $this->e((string) $card['dot']) ?>"></span><?= $this->te((string) $card['label_key']) ?></div>
       <div class="card-value"><?= $fmt($card['value'], (int) $card['decimals'], (string) $card['unit']) ?></div>
@@ -138,26 +231,6 @@ $deltaBadge = function (?float $pct, bool $lowerIsBetter, bool $isNew = false, b
       ) ?>
     </div>
     <?php endforeach; ?>
-  </div>
-
-  <!-- ── Consommation annuelle (#41) ───────────────────────────────────── -->
-  <!-- Rendu côté client, comme les blocs de coûts : une estimation électricité
-       sur 365 jours déclenche le découpage tarifaire et, sous contrat dynamique,
-       la résolution d'une série de prix quart-horaire sur l'année. Trop lourd
-       pour être calculé à CHAQUE chargement du dashboard — d'où l'appel
-       paresseux à api?action=annual_consumption après le premier rendu. -->
-  <div class="section-header">
-    <span class="section-title"><?= $this->te('dash.annual.title') ?></span>
-    <span class="section-line"></span>
-    <div class="month-nav">
-      <button class="month-nav-btn" id="annual-nav-prev" title="<?= $this->te('dash.nav.prev_year') ?>">&#8592;</button>
-      <span class="month-nav-current" id="annual-nav-label">…</span>
-      <button class="month-nav-btn" id="annual-nav-next" title="<?= $this->te('dash.nav.next_year') ?>">&#8594;</button>
-    </div>
-  </div>
-
-  <div id="annual-content">
-    <div class="async-note"><?= $this->te('common.loading') ?></div>
   </div>
 
   <!-- ── Cost estimate ─────────────────────────────────────────────────── -->
@@ -245,6 +318,10 @@ $deltaBadge = function (?float $pct, bool $lowerIsBetter, bool $isNew = false, b
     <canvas id="energyChart"></canvas>
   </div>
 
+</section>
+
+<section class="dashboard-panel" id="dashboard-gas" aria-labelledby="dashboard-gas-title">
+  <h2 class="dashboard-panel-title" id="dashboard-gas-title"><?= $this->e($energyLabels['gas']) ?></h2>
   <!-- ── Estimation coûts gaz ─────────────────────────────────────────── -->
   <div class="section-header">
     <span class="section-title"><?= $this->te('dash.cost.gas') ?></span>
@@ -283,6 +360,10 @@ $deltaBadge = function (?float $pct, bool $lowerIsBetter, bool $isNew = false, b
     <canvas id="gasChart"></canvas>
   </div>
 
+</section>
+
+<section class="dashboard-panel" id="dashboard-water" aria-labelledby="dashboard-water-title">
+  <h2 class="dashboard-panel-title" id="dashboard-water-title"><?= $this->e($energyLabels['water']) ?></h2>
   <!-- ── Consommation eau ─────────────────────────────────────────────── -->
   <div class="section-header">
     <span class="section-title"><?= $this->te('dash.consumption.water') ?></span>
@@ -321,6 +402,10 @@ $deltaBadge = function (?float $pct, bool $lowerIsBetter, bool $isNew = false, b
     <canvas id="waterChart"></canvas>
   </div>
 
+</section>
+
+</main>
+
   <div class="page-footer">
     <span><?= $this->appName() ?></span>
   </div>
@@ -330,6 +415,7 @@ $deltaBadge = function (?float $pct, bool $lowerIsBetter, bool $isNew = false, b
 <script defer src="<?= \App\Support\Assets::url('assets/js/header.js') ?>"></script>
 <script defer src="<?= \App\Support\Assets::url('assets/js/lang-switcher.js') ?>"></script>
 <script defer src="<?= \App\Support\Assets::url('assets/js/tz.js') ?>"></script>
+<script defer src="<?= \App\Support\Assets::url('assets/js/tabs.js') ?>"></script>
 <script defer src="<?= \App\Support\Assets::url('assets/js/dashboard.js') ?>"></script>
 </body>
 </html>

@@ -29,6 +29,54 @@ function makeNode() {
   };
 }
 
+test('Le rapport annuel partage une requête en cours quand on revient à la même année', async () => {
+  const nodes = new Map([
+    'annual-content', 'annual-nav-label', 'annual-nav-prev', 'annual-nav-next',
+    'dashboard-annual-amount', 'dashboard-annual-note',
+  ].map(id => [id, makeNode()]));
+  const pending = [];
+  const money = new Intl.NumberFormat('fr', { style: 'currency', currency: 'EUR' });
+  vm.runInNewContext(source.slice(annualStart, gasStart), {
+    document: { getElementById: id => nodes.get(id) },
+    fetch: url => new Promise(resolve => pending.push({ url, resolve })),
+    window: { __INIT_YEAR__: 2026 },
+    APP_LOCALE: 'fr', APP_CURRENCY: 'EUR', _moneyFmt: money,
+    tr: key => key, escapeHtml: value => value, reasonHtml: () => '',
+  });
+  nodes.get('annual-nav-prev').click();
+  nodes.get('annual-nav-next').click();
+  assert.deepEqual(pending.map(({ url }) => url), [
+    'api?action=annual_consumption&year=2026',
+    'api?action=annual_consumption&year=2025',
+  ]);
+  const report = total => ({ ok: true, json: async () => ({ expenses: { total, currency: 'EUR' } }) });
+  pending[1].resolve(report(111));
+  await new Promise(setImmediate);
+  assert.doesNotMatch(nodes.get('annual-content').innerHTML, /111/);
+  pending[0].resolve(report(222));
+  await new Promise(setImmediate);
+  assert.match(nodes.get('annual-content').innerHTML, /222/);
+  assert.equal(nodes.get('dashboard-annual-amount').textContent, money.format(222));
+
+  nodes.get('annual-nav-prev').click();
+  await new Promise(setImmediate);
+  assert.equal(pending.length, 2);
+  assert.match(nodes.get('annual-content').innerHTML, /111/);
+  assert.equal(nodes.get('dashboard-annual-amount').textContent, money.format(222));
+
+  nodes.get('annual-nav-prev').click();
+  pending[2].resolve({ ok: false, status: 503 });
+  await new Promise(setImmediate);
+  assert.match(nodes.get('annual-content').innerHTML, /dash\.load_error/);
+
+  nodes.get('annual-nav-next').click();
+  nodes.get('annual-nav-prev').click();
+  assert.equal(pending.length, 4);
+  pending[3].resolve(report(333));
+  await new Promise(setImmediate);
+  assert.match(nodes.get('annual-content').innerHTML, /333/);
+});
+
 function runCostDashboard(locale, data, fetchMonth, currency = 'EUR', month = 6) {
   const catalog = JSON.parse(execFileSync('php', ['-r',
     'echo json_encode(require $argv[1]);', resolve(root, `app/translations/${locale}.php`),

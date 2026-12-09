@@ -9,6 +9,9 @@ const METER_I18N = (() => {
   if (d && d.timezone) window.APP_TIMEZONE = d.timezone;
   return (d && d.i18n) || {};
 })();
+
+window.initTabs?.(document.querySelector('[data-readings-tabs]'));
+
 // `params` substitue les jetons `{nom}` du libellé, comme Translator::t() côté
 // PHP et tr() dans dashboard.js. Passe unique : une valeur substituée qui
 // contiendrait « {autre} » n'est pas resubstituée.

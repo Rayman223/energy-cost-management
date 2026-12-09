@@ -57,7 +57,6 @@ if (!in_array($formCurrency, $currencyOptions, true)) {
     array_unshift($currencyOptions, $formCurrency);
 }
 
-$energyIcons  = ['electricity' => '⚡', 'gas' => '🔥', 'water' => '💧'];
 $energyLabels = [
     'electricity' => $this->t('tariffs.energy_electricity'),
     'gas'         => $this->t('tariffs.energy_gas'),
@@ -97,7 +96,7 @@ $energyLabels = [
 <div class="energy-tabs">
   <?php foreach ($energyTypes as $et): ?>
   <a href="?energy=<?= $this->e($et) ?>" class="energy-tab <?= $energy === $et ? 'active' : '' ?>">
-    <span class="energy-tab-icon"><?= $energyIcons[$et] ?></span>
+    <?= $this->partial('energy-tab-icon', ['energy' => $et]) ?>
     <?= $this->e($energyLabels[$et]) ?>
   </a>
   <?php endforeach; ?>

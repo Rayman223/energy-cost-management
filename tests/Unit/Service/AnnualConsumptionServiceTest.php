@@ -59,6 +59,7 @@ final class AnnualConsumptionServiceTest extends TestCase
         float $pcs,
         string $validFrom = '2024-01-01',
         ?string $validTo = null,
+        string $currency = 'EUR',
     ): TariffGrid {
         return new TariffGrid(
             $id,
@@ -68,6 +69,7 @@ final class AnnualConsumptionServiceTest extends TestCase
             $validTo === null ? null : new DateTimeImmutable($validTo),
             ['energy_flat' => new TariffLine('energy_flat', 0.05, ComponentKind::EnergyFlat)],
             $pcs,
+            currency: $currency,
         );
     }
 
@@ -351,16 +353,50 @@ final class AnnualConsumptionServiceTest extends TestCase
             ['electricity' => [$this->elecGrid()], 'gas' => [$this->gasGrid(2, 10.0)]],
         );
 
-        $water = $svc->build(self::YEAR)['water'];
+        $result = $svc->build(self::YEAR);
+        $water = $result['water'];
 
         self::assertFalse($water['available']);
         self::assertNull($water['m3']);
         self::assertSame('dash.reason.water_no_readings', $water['reason_key']);
+        self::assertTrue($result['expenses']['partial']);
+        self::assertSame(round($result['electricity']['cost'] + $result['gas']['cost'], 2), $result['expenses']['total']);
     }
 
     public function testYearIsCompleteWhenReadingsCoverItEntirely(): void
     {
-        self::assertFalse($this->fullService()->build(self::YEAR)['partial']);
+        $result = $this->fullService()->build(self::YEAR);
+
+        self::assertFalse($result['partial']);
+        self::assertSame([
+            'total' => round($result['electricity']['cost'] + $result['gas']['cost'] + $result['water']['cost'], 2),
+            'currency' => 'EUR',
+            'partial' => false,
+            'mixed_currencies' => false,
+        ], $result['expenses']);
+    }
+
+    public function testAnnualExpensesDoNotAddAmountsInDifferentCurrencies(): void
+    {
+        $gasGrids = [
+            [$this->gasGrid(2, 10.0, currency: 'CHF')],
+            [
+                $this->gasGrid(2, 10.0, '2024-01-01', '2025-07-01'),
+                $this->gasGrid(3, 10.0, '2025-07-01', currency: 'CHF'),
+            ],
+        ];
+        foreach ($gasGrids as $grids) {
+            $result = $this->service(
+                new FakeLegacyDailyRepository(deltasBetween: $this->elecDeltas()),
+                new FakeGasReadingRepository(forInterpolation: $this->monthlyReadings(100.0)),
+                null,
+                ['electricity' => [$this->elecGrid()], 'gas' => $grids],
+            )->build(self::YEAR);
+
+            self::assertNotNull($result['gas']['cost']);
+            self::assertTrue($result['expenses']['mixed_currencies']);
+            self::assertNull($result['expenses']['total']);
+        }
     }
 
     public function testYearIsPartialWhenTheReadingStreamStopsEarly(): void
@@ -371,6 +407,7 @@ final class AnnualConsumptionServiceTest extends TestCase
 
         self::assertTrue($result['partial']);
         self::assertSame('2025-10-01 00:00:00', $result['electricity']['data_to']);
+        self::assertTrue($result['expenses']['partial']);
     }
 
     public function testYearWithoutAnyDataIsUnavailableRatherThanZero(): void
@@ -393,5 +430,6 @@ final class AnnualConsumptionServiceTest extends TestCase
         // Aucune donnée n'est « partiel » : c'est « indisponible », que chaque bloc
         // porte déjà. Un bandeau « année incomplète » serait un bruit de plus.
         self::assertFalse($result['partial']);
+        self::assertNull($result['expenses']['total']);
     }
 }

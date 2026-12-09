@@ -1,0 +1,131 @@
+/* Mise en page de la saisie des index, en complément de dashboard.css. */
+.readings-page { background-image: none; }
+
+.readings {
+  padding-top: clamp(24px, 4vw, 48px);
+  line-height: 1.5;
+}
+
+.readings h1 {
+  margin-bottom: 20px;
+  color: var(--text-strong);
+  font-size: clamp(1.75rem, 3vw, 2.5rem);
+  line-height: 1.15;
+}
+
+.readings-tabs:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(min-content, 1fr));
+  gap: 4px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.readings-tabs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 4px;
+  background: transparent;
+  color: var(--text-strong);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 700;
+  overflow-wrap: break-word;
+  cursor: pointer;
+}
+
+.readings-tabs .energy-tab-icon { flex: 0 0 auto; font-size: 1rem; }
+.readings-tabs button:hover { background: var(--surface2); }
+.readings-tabs button[aria-selected="true"] {
+  background: var(--blue-dim);
+  border-color: var(--blue);
+}
+
+.readings :focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.readings-panel,
+.readings-battery { margin-top: 20px; }
+.readings h2,
+.readings h3,
+.readings h4 { color: var(--text-strong); }
+.readings h2 { margin-bottom: 12px; font-size: 1.25rem; }
+.readings h3,
+.readings h4 { font-size: 1.05rem; }
+.readings .gas-form > :is(h3, h4),
+.readings-battery > h3 { margin-bottom: 12px; }
+.readings-panel > .readings-history { margin-top: 16px; }
+
+.readings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.readings .gas-form,
+.readings-history {
+  padding: clamp(14px, 3vw, 26px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.readings .form-row,
+.readings .form-input { min-width: 0; }
+.readings .cards-2 {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+}
+.readings .form-label {
+  color: var(--text-strong);
+  font-size: .875rem;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.readings .form-input {
+  padding-inline: 10px;
+  border-radius: 8px;
+  font: inherit;
+}
+.readings .btn-amber {
+  padding: 8px 16px;
+  background: var(--blue);
+  color: var(--on-amber);
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 700;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.readings .btn-red {
+  background: var(--red-dim);
+  color: var(--text-strong);
+  border: 1px solid var(--red);
+}
+.readings .btn-sm { padding: 6px 12px; }
+
+.readings-history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+.readings .gas-history { overflow: auto; }
+.readings .gas-history :is(th, td) { padding-inline: 12px; }
+.readings-history .form-feedback:empty,
+.readings .gas-form .form-feedback:empty { margin: 0; min-height: 0; }
+.readings .pager { flex-wrap: wrap; }
+
+@media (max-width: 850px) {
+  .readings-grid { grid-template-columns: minmax(0, 1fr); }
+}

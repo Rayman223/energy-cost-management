@@ -1,0 +1,9 @@
+{
+  "version": "1.3.21",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.21",
+      "content": "**Meter readings**\n- Switch between Electricity, Gas, and Water tabs without losing the reading you are entering or your place in the history. The tabs work with the keyboard and share their icons with the Tariffs page.\n- Find battery readings under Electricity if you have registered a battery. Entry and history each have their own card, and bulk deletion sits next to the history it affects.\n\n**Dashboard**\n- See current-month consumption and cost estimates by energy. The gas forecast is labelled separately from consumption measured so far, and water shows volume. Monthly totals are withheld when a period combines tariffs in different currencies.\n- Use four cards to open electricity, gas, water, or the annual report across all three energies. Electricity contains the register, solar, and battery figures. Each chart loads when its tab first opens.\n- The annual report card shows the estimated total spending including VAT for the current year. The report shows the total for the selected year and flags incomplete estimates or incompatible currencies. Switching years reuses any report request already in progress.\n\n**Maintenance**\n- Share keyboard tab navigation across the dashboard and meter readings. Add translations and regression tests for tab targets, energy icons, battery placement, monthly estimates, annual spending totals, and navigation while a report is loading. The API contract documents the annual total and the currency of each tariff period."
+    }
+  }
+}

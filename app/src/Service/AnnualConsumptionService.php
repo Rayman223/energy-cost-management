@@ -38,7 +38,9 @@ use DateTimeImmutable;
  *     period_to: string|null,
  *     currency: string|null,
  *     cost: float|null,
+ *     cost_partial?: bool,
  * }
+ * @phpstan-type AnnualExpenses array{total: float|null, currency: string|null, partial: bool, mixed_currencies: bool}
  */
 final class AnnualConsumptionService
 {
@@ -85,6 +87,7 @@ final class AnnualConsumptionService
      *     electricity: array<string, mixed>,
      *     gas: array<string, mixed>,
      *     water: array<string, mixed>,
+     *     expenses: AnnualExpenses,
      * }
      */
     public function build(int $year): array
@@ -104,6 +107,43 @@ final class AnnualConsumptionService
             'electricity' => $electricity,
             'gas'         => $gas,
             'water'       => $water,
+            'expenses'    => self::expenses([$electricity, $gas, $water]),
+        ];
+    }
+
+    /**
+     * Somme des coûts TTC disponibles, crédits d'injection déjà déduits.
+     *
+     * @param list<array<string, mixed>> $blocks
+     * @return AnnualExpenses
+     */
+    private static function expenses(array $blocks): array
+    {
+        $total = 0.0;
+        $currency = null;
+        $partial = false;
+        foreach ($blocks as $block) {
+            $amount = self::floatOrNull($block['cost'] ?? null);
+            if ($amount === null) {
+                $partial = true;
+                continue;
+            }
+
+            $code = self::stringOrNull($block['currency'] ?? null);
+            if ($code === null || preg_match('/^[A-Z]{3}$/D', $code) !== 1 || ($currency !== null && $currency !== $code)) {
+                return ['total' => null, 'currency' => null, 'partial' => true, 'mixed_currencies' => true];
+            }
+
+            $currency = $code;
+            $total += $amount;
+            $partial = $partial || $block['complete'] !== true || ($block['cost_partial'] ?? false) === true;
+        }
+
+        return [
+            'total' => $currency === null ? null : round($total, 2),
+            'currency' => $currency,
+            'partial' => $partial,
+            'mixed_currencies' => false,
         ];
     }
 
@@ -244,7 +284,6 @@ final class AnnualConsumptionService
     {
         /** @var array<string, mixed> $cost */
         $cost = is_array($estimate['cost'] ?? null) ? $estimate['cost'] : [];
-
         return [
             'available'   => true,
             // Les relevés couvrent-ils VRAIMENT la fenêtre demandée ? Deux façons
@@ -257,7 +296,10 @@ final class AnnualConsumptionService
             'reason_key'  => null,
             'period_from' => self::stringOrNull($estimate['period_from'] ?? null),
             'period_to'   => self::stringOrNull($estimate['period_to'] ?? null),
-            'currency'    => self::stringOrNull($estimate['currency'] ?? null),
+            // Une estimation déjà agrégée sur plusieurs devises ne peut pas
+            // contribuer à un total monétaire ni être affichée avec un seul code.
+            'currency'    => !empty($estimate['mixed_currencies']) ? null : self::stringOrNull($estimate['currency'] ?? null),
+            'cost_partial' => isset($estimate['tariff_gap']) || isset($estimate['dynamic_unavailable_reason']),
             // Pas de grille tarifaire ⇒ pas de `cost` : un montant à 0 se lirait
             // comme « cette énergie ne coûte rien », ce qui est faux.
             'cost'        => self::floatOrNull($cost['total'] ?? null),
