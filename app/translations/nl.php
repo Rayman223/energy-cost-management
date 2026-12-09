@@ -147,6 +147,7 @@ return [
     'account.profile_saved' => 'Voorkeuren opgeslagen.',
 
     'account.tokens'       => 'API-tokens',
+    'account.token_list'   => 'Lijst met API-tokens',
     'account.tokens_hint'  => 'Met een token kan een apparaat of toepassing uw meterstanden automatisch doorsturen.',
     'account.tokens_none'  => 'Geen token.',
     'account.token_name'   => 'Naam',
@@ -168,6 +169,7 @@ return [
     'account.tokens_usage_link' => 'Bekijk de API-verzendgids',
 
     'account.identities' => 'Aanmeldproviders',
+    'account.linked_providers' => 'Gekoppelde aanmeldproviders',
     'account.identities_hint' => 'Koppel meerdere providers (Google, Microsoft…) aan dit account zodat u met beide kunt aanmelden.',
     'account.identity_provider' => 'Provider',
     'account.identity_since' => 'Gekoppeld op',

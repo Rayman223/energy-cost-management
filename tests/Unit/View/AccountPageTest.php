@@ -57,6 +57,20 @@ final class AccountPageTest extends TestCase
         self::assertSame(0.0, $xpath->evaluate('count(//main//form[@method="post" and not(@action="#")])'));
     }
 
+    public function testScrollableTablesHaveTheirOwnAccessibleNames(): void
+    {
+        $xpath = $this->render(oidcEnabled: true);
+
+        foreach (['account-connections', 'account-tokens'] as $id) {
+            $section = '//section[@id="' . $id . '"]';
+            $region = $section . '/div[@role="region" and @tabindex="0" and not(@aria-labelledby)]';
+            $name = $xpath->evaluate('normalize-space(' . $region . '/@aria-label)');
+
+            self::assertNotEmpty($name);
+            self::assertNotSame($xpath->evaluate('normalize-space(' . $section . '/h2)'), $name);
+        }
+    }
+
     private function render(bool $oidcEnabled = false, bool $dynamicEnabled = false): DOMXPath
     {
         $html = ViewFactory::create(dirname(__DIR__, 3) . '/app/templates', 'fr')->render('account', [

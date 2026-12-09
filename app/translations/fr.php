@@ -154,6 +154,7 @@ return [
     'account.profile_saved' => 'Préférences enregistrées.',
 
     'account.tokens'       => 'Jetons API',
+    'account.token_list'   => 'Liste des jetons API',
     'account.tokens_hint'  => 'Un jeton permet à un appareil ou à un logiciel d’envoyer automatiquement vos relevés de compteur.',
     'account.tokens_none'  => 'Aucun jeton.',
     'account.token_name'   => 'Nom',
@@ -175,6 +176,7 @@ return [
     'account.tokens_usage_link' => 'Voir le guide d’envoi API',
 
     'account.identities' => 'Fournisseurs de connexion',
+    'account.linked_providers' => 'Fournisseurs de connexion liés',
     'account.identities_hint' => 'Reliez plusieurs fournisseurs (Google, Microsoft…) à ce compte pour vous connecter indifféremment avec l’un ou l’autre.',
     'account.identity_provider' => 'Fournisseur',
     'account.identity_since' => 'Lié le',

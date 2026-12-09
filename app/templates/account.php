@@ -207,7 +207,7 @@ $csrf = \App\Security\Csrf::field();
   <section class="card" id="account-connections" aria-labelledby="account-connections-title" tabindex="-1">
     <h2 id="account-connections-title"><?= $this->te('account.identities') ?></h2>
     <p class="hint"><?= $this->te('account.identities_hint') ?></p>
-    <div class="account-table" role="region" aria-labelledby="account-connections-title" tabindex="0">
+    <div class="account-table" role="region" aria-label="<?= $this->te('account.linked_providers') ?>" tabindex="0">
       <table>
         <tr><th scope="col"><?= $this->te('account.identity_provider') ?></th><th scope="col"><?= $this->te('account.identity_since') ?></th><th scope="col"><?= $this->te('account.actions') ?></th></tr>
         <?php foreach ($identities as $idn): ?>
@@ -244,7 +244,7 @@ $csrf = \App\Security\Csrf::field();
     <?php if ($tokens === []): ?>
       <p class="muted"><?= $this->te('account.tokens_none') ?></p>
     <?php else: ?>
-      <div class="account-table" role="region" aria-labelledby="account-tokens-title" tabindex="0">
+      <div class="account-table" role="region" aria-label="<?= $this->te('account.token_list') ?>" tabindex="0">
         <table>
           <tr><th scope="col"><?= $this->te('account.token_name') ?></th><th scope="col"><?= $this->te('account.token_prefix') ?></th><th scope="col"><?= $this->te('account.token_last') ?></th><th scope="col"><?= $this->te('account.token_status') ?></th><th scope="col"><?= $this->te('account.actions') ?></th></tr>
           <?php foreach ($tokens as $t): ?>

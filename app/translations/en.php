@@ -147,6 +147,7 @@ return [
     'account.profile_saved' => 'Preferences saved.',
 
     'account.tokens'       => 'API tokens',
+    'account.token_list'   => 'API token list',
     'account.tokens_hint'  => 'A token lets a device or application send your meter readings automatically.',
     'account.tokens_none'  => 'No token.',
     'account.token_name'   => 'Name',
@@ -168,6 +169,7 @@ return [
     'account.tokens_usage_link' => 'See the API sending guide',
 
     'account.identities' => 'Sign-in providers',
+    'account.linked_providers' => 'Linked sign-in providers',
     'account.identities_hint' => 'Link several providers (Google, Microsoft…) to this account so you can sign in with either one.',
     'account.identity_provider' => 'Provider',
     'account.identity_since' => 'Linked on',

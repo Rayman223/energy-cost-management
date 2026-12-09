@@ -147,6 +147,7 @@ return [
     'account.profile_saved' => 'Einstellungen gespeichert.',
 
     'account.tokens'       => 'API-Token',
+    'account.token_list'   => 'Liste der API-Token',
     'account.tokens_hint'  => 'Mit einem Token kann ein Gerät oder eine Anwendung Ihre Zählerstände automatisch übermitteln.',
     'account.tokens_none'  => 'Kein Token.',
     'account.token_name'   => 'Name',
@@ -168,6 +169,7 @@ return [
     'account.tokens_usage_link' => 'Zum API-Sendeleitfaden',
 
     'account.identities' => 'Anmelde-Anbieter',
+    'account.linked_providers' => 'Verknüpfte Anmelde-Anbieter',
     'account.identities_hint' => 'Verknüpfen Sie mehrere Anbieter (Google, Microsoft…) mit diesem Konto, um sich mit einem beliebigen anmelden zu können.',
     'account.identity_provider' => 'Anbieter',
     'account.identity_since' => 'Verknüpft am',

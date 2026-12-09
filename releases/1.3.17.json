@@ -3,7 +3,7 @@
   "announcements": {
     "en": {
       "title": "Version 1.3.17",
-      "content": "**My account**\n- Find preferences, sign-in providers, API tokens, imports, and personal data from a section menu that adapts to mobile screens.\n- See what API tokens, data export, and permanent account deletion do. Related preferences are grouped, and account deletion has its own clearly marked section.\n- After you submit a form, the page returns to the top so you can see the response and copy a newly created API token.\n- Account forms have associated labels, and section links and tables can be reached with the keyboard. The updated text is available in English, French, Dutch, and German.\n\n**Tests**\n- Cover account section links, accessible form labels, and where the page returns after form submission."
+      "content": "**My account**\n- Find preferences, sign-in providers, API tokens, imports, and personal data from a section menu that adapts to mobile screens.\n- See what API tokens, data export, and permanent account deletion do. Related preferences are grouped, and account deletion has its own clearly marked section.\n- After you submit a form, the page returns to the top so you can see the response and copy a newly created API token.\n- Account forms have associated labels, and section links and tables can be reached with the keyboard. Screen readers can distinguish the two scrollable tables from their surrounding sections. The updated text is available in English, French, Dutch, and German.\n\n**Tests**\n- Cover account section links, accessible form and table labels, and where the page returns after form submission."
     }
   }
 }
