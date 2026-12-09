@@ -203,6 +203,68 @@ function tariffGapHtml(data) {
   return `<div class="tariff-warn">⚠ ${message} ${tr('dash.warn.tariff_gap_hint')}</div>`;
 }
 
+function releaseMonthlyScrollSpace() {
+  const page = document.body;
+  if (!page.style.minHeight) return;
+
+  const visibleBottom = window.scrollY + document.documentElement.clientHeight;
+  const dashboardHeight = page.querySelector('.wrap').offsetHeight;
+  page.style.minHeight = dashboardHeight < visibleBottom ? `${visibleBottom}px` : '';
+}
+
+window.addEventListener('scroll', releaseMonthlyScrollSpace, { passive: true });
+window.addEventListener('resize', releaseMonthlyScrollSpace);
+
+function updateMonthlyLayout(update) {
+  const rootStyle = document.documentElement.style;
+  const overflowAnchor = rootStyle.overflowAnchor;
+  // Réserver la place visible avant de remplacer le détail, même en bas de page.
+  document.body.style.minHeight = `${window.scrollY + document.documentElement.clientHeight}px`;
+  rootStyle.overflowAnchor = 'none';
+  try {
+    update();
+  } finally {
+    releaseMonthlyScrollSpace();
+    rootStyle.overflowAnchor = overflowAnchor;
+  }
+}
+
+function createMonthlyCostLoader(contentId, render) {
+  let latestRequest = 0;
+
+  return async (cachedCost, fetchCost) => {
+    const request = ++latestRequest;
+    const content = document.getElementById(contentId);
+    const finish = (update) => {
+      if (request !== latestRequest) return;
+      updateMonthlyLayout(() => {
+        content.style.minHeight = '';
+        update();
+      });
+    };
+
+    if (cachedCost) {
+      finish(() => render(cachedCost));
+      return;
+    }
+
+    // Garder la hauteur du détail pendant le chargement pour éviter un saut de page.
+    updateMonthlyLayout(() => {
+      if (!content.style.minHeight) content.style.minHeight = `${content.offsetHeight}px`;
+      content.innerHTML = `<div class="async-note">${tr('common.loading')}</div>`;
+    });
+
+    try {
+      const data = await fetchCost();
+      finish(() => render(data));
+    } catch {
+      finish(() => {
+        content.innerHTML = `<div class="async-note async-note--error">${tr('dash.load_error')}</div>`;
+      });
+    }
+  };
+}
+
 // ── Electricity cost navigation ────────────────────────────────────────────
 (function () {
   const _APP_LOC = (typeof window !== 'undefined' && window.APP_LOCALE) ? window.APP_LOCALE : 'fr';
@@ -213,7 +275,6 @@ function tariffGapHtml(data) {
   let navYear  = window.__INIT_YEAR__;
   let navMonth = window.__INIT_MONTH__;
   let navMode  = 'month';
-  let latestMonthRequest = 0;
   const NOW_YEAR  = window.__INIT_YEAR__;
   const NOW_MONTH = window.__INIT_MONTH__;
 
@@ -490,14 +551,11 @@ function tariffGapHtml(data) {
     return { loadError: tr('dash.load_error') };
   }
 
-  async function loadMonthCost(year, month) {
-    const request = ++latestMonthRequest;
-    const el = document.getElementById('cost-content');
-    el.innerHTML = `<div class="async-note">${tr('common.loading')}</div>`;
-    const data = year === NOW_YEAR && month === NOW_MONTH && window.__INIT_COST__
-      ? window.__INIT_COST__
-      : await fetchMonthCost(year, month);
-    if (request === latestMonthRequest) renderCostContent(data);
+  const loadCost = createMonthlyCostLoader('cost-content', renderCostContent);
+
+  function loadMonthCost(year, month) {
+    const cachedCost = year === NOW_YEAR && month === NOW_MONTH ? window.__INIT_COST__ : null;
+    return loadCost(cachedCost, () => fetchMonthCost(year, month));
   }
 
   const yearCache = {};
@@ -517,12 +575,11 @@ function tariffGapHtml(data) {
         <div class="ymc-kwh"></div>
         <div class="ymc-savings"></div>
         <div class="ymc-status ymc-nd"></div>`;
-      card.addEventListener('click', () => {
+      card.addEventListener('click', () => updateMonthlyLayout(() => {
         navMonth = m;
         setNavMode('month');
-        updateNav();
         loadMonthCost(navYear, navMonth);
-      });
+      }));
       grid.appendChild(card);
 
       if (!isFuture) {
@@ -915,20 +972,15 @@ function tariffGapHtml(data) {
     </div>`;
   }
 
-  async function loadMonthGasCost(year, month) {
-    const el = document.getElementById('gas-cost-content');
-    el.innerHTML = `<div class="async-note">${tr('common.loading')}</div>`;
-    if (year === window.__INIT_GAS_YEAR__ && month === window.__INIT_GAS_MONTH__ && window.__INIT_GAS_COST__) {
-      renderGasCostContent(window.__INIT_GAS_COST__);
-      return;
-    }
-    try {
+  const loadGasCost = createMonthlyCostLoader('gas-cost-content', renderGasCostContent);
+
+  function loadMonthGasCost(year, month) {
+    const cachedCost = year === window.__INIT_GAS_YEAR__ && month === window.__INIT_GAS_MONTH__
+      ? window.__INIT_GAS_COST__ : null;
+    return loadGasCost(cachedCost, async () => {
       const res  = await fetch(`api?action=gas_month_cost&year=${year}&month=${month}`);
-      const data = await res.json();
-      renderGasCostContent(data);
-    } catch (e) {
-      el.innerHTML = `<div class="async-note async-note--error">${tr('dash.load_error')}</div>`;
-    }
+      return res.json();
+    });
   }
 
   const gasYearCache = {};
@@ -947,12 +999,11 @@ function tariffGapHtml(data) {
         <div class="ymc-cost ymc-loading">${isFuture ? '<span class="ymc-nd">—</span>' : '…'}</div>
         <div class="ymc-kwh"></div>`;
 
-      card.addEventListener('click', () => {
+      card.addEventListener('click', () => updateMonthlyLayout(() => {
         gasNavMonth = m;
         setGasNavMode('month');
-        updateGasNav();
         loadMonthGasCost(gasNavYear, gasNavMonth);
-      });
+      }));
       grid.appendChild(card);
 
       if (!isFuture) {
@@ -1124,19 +1175,15 @@ function tariffGapHtml(data) {
     </div>`;
   }
 
-  async function loadMonthWater(year, month) {
-    const el = document.getElementById('water-cost-content');
-    el.innerHTML = `<div class="async-note">${tr('common.loading')}</div>`;
-    if (year === window.__INIT_WATER_YEAR__ && month === window.__INIT_WATER_MONTH__ && window.__INIT_WATER_COST__) {
-      renderWaterContent(window.__INIT_WATER_COST__);
-      return;
-    }
-    try {
+  const loadWaterCost = createMonthlyCostLoader('water-cost-content', renderWaterContent);
+
+  function loadMonthWater(year, month) {
+    const cachedCost = year === window.__INIT_WATER_YEAR__ && month === window.__INIT_WATER_MONTH__
+      ? window.__INIT_WATER_COST__ : null;
+    return loadWaterCost(cachedCost, async () => {
       const res  = await fetch(`api?action=water_month_cost&year=${year}&month=${month}`);
-      renderWaterContent(await res.json());
-    } catch (e) {
-      el.innerHTML = `<div class="async-note async-note--error">${tr('dash.load_error')}</div>`;
-    }
+      return res.json();
+    });
   }
 
   const waterYearCache = {};
@@ -1155,12 +1202,11 @@ function tariffGapHtml(data) {
         <div class="ymc-cost ymc-loading">${isFuture ? '<span class="ymc-nd">—</span>' : '…'}</div>
         <div class="ymc-kwh"></div>`;
 
-      card.addEventListener('click', () => {
+      card.addEventListener('click', () => updateMonthlyLayout(() => {
         wNavMonth = m;
         setWaterNavMode('month');
-        updateWaterNav();
         loadMonthWater(wNavYear, wNavMonth);
-      });
+      }));
       grid.appendChild(card);
 
       if (!isFuture) {
