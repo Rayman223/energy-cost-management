@@ -49,6 +49,14 @@ final class AccountPageTest extends TestCase
         self::assertSame(0.0, $this->render()->evaluate('count(//input[@name="supplier_markup_per_kwh"])'));
     }
 
+    public function testFormSubmissionsReturnToTheTopOfTheAccountPage(): void
+    {
+        $xpath = $this->render(oidcEnabled: true);
+
+        self::assertSame(7.0, $xpath->evaluate('count(//main//form[@method="post"])'));
+        self::assertSame(0.0, $xpath->evaluate('count(//main//form[@method="post" and not(@action="#")])'));
+    }
+
     private function render(bool $oidcEnabled = false, bool $dynamicEnabled = false): DOMXPath
     {
         $html = ViewFactory::create(dirname(__DIR__, 3) . '/app/templates', 'fr')->render('account', [
@@ -56,10 +64,21 @@ final class AccountPageTest extends TestCase
             'success' => null,
             'freshToken' => null,
             'user' => null,
-            'identities' => [],
+            'identities' => [
+                ['id' => 1, 'provider' => 'google', 'label' => 'Google', 'is_primary' => true, 'created_at' => '2026-10-12 08:15:00'],
+                ['id' => 2, 'provider' => 'authentik', 'label' => 'Authentik', 'is_primary' => false, 'created_at' => '2026-10-14 08:15:00'],
+            ],
             'linkableProviders' => [],
             'profile' => UserProfile::defaults(),
-            'tokens' => [],
+            'tokens' => [[
+                'id' => 1,
+                'name' => 'HomeWizard',
+                'prefix' => 'ecm_test001',
+                'scopes' => 'ingest',
+                'last_used_at' => null,
+                'created_at' => '2026-10-12 08:15:00',
+                'revoked_at' => null,
+            ]],
             'available' => ['fr', 'en', 'de', 'nl'],
             'importReport' => null,
             'timezoneOptions' => [['id' => 'UTC', 'label' => 'UTC']],

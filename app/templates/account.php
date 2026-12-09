@@ -26,6 +26,8 @@ use App\Domain\User;
  * @var array{badge:bool,public:bool}|null $supportMember
  */
 $csrf = \App\Security\Csrf::field();
+// action="#" conserve le chemin et la langue de la requête, mais remplace
+// l’ancre de section par un retour en haut, où sont affichés les retours du POST.
 ?>
 <!DOCTYPE html>
 <html lang="<?= $this->e($this->locale()) ?>" data-confirm-title="<?= $this->e($this->t('common.confirm_title')) ?>" data-confirm-ok="<?= $this->e($this->t('common.confirm')) ?>" data-confirm-cancel="<?= $this->e($this->t('common.cancel')) ?>">
@@ -84,7 +86,7 @@ $csrf = \App\Security\Csrf::field();
 
   <section class="card" id="account-preferences" aria-labelledby="account-preferences-title" tabindex="-1">
     <h2 id="account-preferences-title"><?= $this->te('account.profile') ?></h2>
-    <form method="post">
+    <form method="post" action="#">
       <?= $csrf ?>
       <input type="hidden" name="action" value="save_profile">
       <?php
@@ -213,7 +215,7 @@ $csrf = \App\Security\Csrf::field();
           <th scope="row" id="account-provider-<?= $idn['id'] ?>"><?= $this->partial('oidc-provider-icon', ['key' => $idn['provider']]) ?> <?= $this->e($idn['label']) ?><?= $idn['is_primary'] ? ' <span class="identity-primary">· ' . $this->te('account.identity_primary') . '</span>' : '' ?></th>
           <td class="muted"><?= $this->localDateTime($idn['created_at'] ?? null, $profile->timezone) ?></td>
           <td><?php if (count($identities) > 1): ?>
-            <form method="post" data-confirm="<?= $this->e($this->t('account.identity_unlink_confirm', ['provider' => $idn['label']])) ?>" data-confirm-ok="<?= $this->e($this->t('account.identity_unlink')) ?>" data-confirm-danger>
+            <form method="post" action="#" data-confirm="<?= $this->e($this->t('account.identity_unlink_confirm', ['provider' => $idn['label']])) ?>" data-confirm-ok="<?= $this->e($this->t('account.identity_unlink')) ?>" data-confirm-danger>
               <?= $csrf ?>
               <input type="hidden" name="action" value="unlink_provider">
               <input type="hidden" name="identity_id" value="<?= $idn['id'] ?>">
@@ -252,7 +254,7 @@ $csrf = \App\Security\Csrf::field();
             <td class="muted"><?= $this->localDateTime($t['last_used_at'] ?? null, $profile->timezone) ?></td>
             <td><?= $t['revoked_at'] !== null ? '<span class="muted">' . $this->te('account.token_revoked') . '</span>' : $this->te('account.token_active') ?></td>
             <td><?php if ($t['revoked_at'] === null): ?>
-              <form method="post" data-confirm="<?= $this->e($this->t('account.token_revoke_confirm')) ?>" data-confirm-ok="<?= $this->e($this->t('account.token_revoke')) ?>" data-confirm-danger>
+              <form method="post" action="#" data-confirm="<?= $this->e($this->t('account.token_revoke_confirm')) ?>" data-confirm-ok="<?= $this->e($this->t('account.token_revoke')) ?>" data-confirm-danger>
                 <?= $csrf ?>
                 <input type="hidden" name="action" value="token_revoke">
                 <input type="hidden" name="token_id" value="<?= $t['id'] ?>">
@@ -264,7 +266,7 @@ $csrf = \App\Security\Csrf::field();
         </table>
       </div>
     <?php endif; ?>
-    <form method="post">
+    <form method="post" action="#">
       <?= $csrf ?>
       <input type="hidden" name="action" value="token_create">
       <label for="account-token-name"><?= $this->te('account.token_new') ?></label>
@@ -281,7 +283,7 @@ $csrf = \App\Security\Csrf::field();
 
     <?= $this->partial('_import_report', ['importReport' => $importReport]) ?>
 
-    <form method="post" enctype="multipart/form-data">
+    <form method="post" action="#" enctype="multipart/form-data">
       <?= $csrf ?>
       <input type="hidden" name="action" value="import">
       <div class="row">
@@ -428,7 +430,7 @@ $csrf = \App\Security\Csrf::field();
     <h2 id="account-delete-title"><?= $this->te('account.delete') ?></h2>
     <p><?= $this->te('account.delete_warning') ?></p>
     <p class="hint" id="account-delete-hint"><?= $this->te('account.delete_public_templates_kept') ?></p>
-    <form method="post" data-confirm="<?= $this->e($this->t('account.delete_js_confirm')) ?>" data-confirm-ok="<?= $this->e($this->t('account.delete')) ?>" data-confirm-danger>
+    <form method="post" action="#" data-confirm="<?= $this->e($this->t('account.delete_js_confirm')) ?>" data-confirm-ok="<?= $this->e($this->t('account.delete')) ?>" data-confirm-danger>
       <?= $csrf ?>
       <input type="hidden" name="action" value="delete_account">
       <label for="account-delete-confirm"><?= $this->te('account.delete_confirm_label', ['keyword' => $this->t('account.delete_keyword')]) ?></label>
