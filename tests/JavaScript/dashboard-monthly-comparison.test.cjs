@@ -6,16 +6,19 @@ const { resolve } = require('node:path');
 const vm = require('node:vm');
 
 const root = resolve(__dirname, '../..');
-// Exécuter l'initialisation et le rendu électricité, sans les autres widgets et leurs fetch.
+// Exécuter les trois blocs de navigation des coûts sans les autres widgets et leurs fetch.
 const source = readFileSync(resolve(root, 'app/public/assets/js/dashboard.js'), 'utf8');
-const boundary = source.indexOf('// ── Récapitulatif annuel');
-assert.ok(boundary > 0);
-const electricitySource = source.slice(0, boundary);
+const annualStart = source.indexOf('// ── Récapitulatif annuel');
+const gasStart = source.indexOf('// ── Gas cost navigation');
+const clockStart = source.indexOf('// ── Horloge');
+assert.ok(annualStart > 0 && gasStart > annualStart && clockStart > gasStart);
+const costNavigationSource = source.slice(0, annualStart) + source.slice(gasStart, clockStart);
+const energyPrefixes = ['', 'gas-', 'water-'];
 
 function makeNode() {
   const childrenBySelector = new Map();
   return {
-    innerHTML: '', textContent: '', style: {}, dataset: {}, children: [],
+    innerHTML: '', textContent: '', offsetHeight: 320, style: {}, dataset: {}, children: [],
     classList: { toggle() {}, remove() {} },
     addEventListener(event, listener) { this[event] = listener; },
     appendChild(child) { this.children.push(child); },
@@ -26,19 +29,23 @@ function makeNode() {
   };
 }
 
-function runElectricityDashboard(locale, data, fetchMonth, currency = 'EUR', month = 6) {
+function runCostDashboard(locale, data, fetchMonth, currency = 'EUR', month = 6) {
   const catalog = JSON.parse(execFileSync('php', ['-r',
     'echo json_encode(require $argv[1]);', resolve(root, `app/translations/${locale}.php`),
   ], { encoding: 'utf8' }));
   const nodes = new Map();
-  for (const id of ['cost-content', 'nav-label', 'nav-prev', 'nav-next', 'mode-month', 'mode-year', 'year-overview-wrap', 'year-overview-grid']) {
-    nodes.set(id, makeNode());
+  for (const prefix of energyPrefixes) {
+    for (const id of ['cost-content', 'nav-label', 'nav-prev', 'nav-next', 'mode-month', 'mode-year', 'year-overview-wrap', 'year-overview-grid']) {
+      nodes.set(prefix + id, makeNode());
+    }
   }
   const window = {
     APP_LOCALE: locale, APP_CURRENCY: currency, __I18N__: catalog,
     __INIT_COST__: data, __INIT_YEAR__: 2026, __INIT_MONTH__: month,
+    __INIT_GAS_YEAR__: 2026, __INIT_GAS_MONTH__: month,
+    __INIT_WATER_YEAR__: 2026, __INIT_WATER_MONTH__: month,
   };
-  vm.runInNewContext(electricitySource, {
+  vm.runInNewContext(costNavigationSource, {
     document: { getElementById: id => nodes.get(id) || null, createElement: makeNode },
     fetch: fetchMonth,
     window,
@@ -67,7 +74,7 @@ function render(locale, weighting = 'standard_profile', comparison = {}, energyA
     },
     ...contractOverrides,
   };
-  const { nodes, catalog } = runElectricityDashboard(locale, data);
+  const { nodes, catalog } = runCostDashboard(locale, data);
   const html = nodes.get('cost-content').innerHTML;
   const split = html.indexOf('<details class="dynamic-simulation');
   assert.ok(split > 0, 'Le comparatif doit être une simulation repliée');
@@ -76,7 +83,7 @@ function render(locale, weighting = 'standard_profile', comparison = {}, energyA
 
 test('Les prix par plage suivent le mois affiché et conservent le prix global', async () => {
   const commonCost = { total: 32, net_cost_per_kwh: 0.32, lines: [] };
-  const { nodes, catalog } = runElectricityDashboard('en', {
+  const { nodes, catalog } = runCostDashboard('en', {
     available: true, days: 15,
     cost: { ...commonCost, net_cost_per_kwh_by_register: { t1: 0.32, t2: null }, register_costs_prorated: true },
   }, async url => {
@@ -103,11 +110,40 @@ test('Les prix par plage suivent le mois affiché et conservent le prix global',
   assert.ok(content.innerHTML.includes(t2));
 });
 
+for (const [prefix, energy] of [['', 'electricity'], ['gas-', 'gas'], ['water-', 'water']]) {
+  test(`La hauteur du détail reste stable pendant le chargement du mois (${energy})`, async () => {
+    const requests = new Map();
+    const { nodes, catalog } = runCostDashboard('en', { available: false }, url => new Promise(resolve => {
+      const month = new URLSearchParams(url.split('?')[1]).get('month');
+      requests.set(month, resolve);
+    }));
+    const panel = nodes.get(`${prefix}cost-content`);
+    const prev = nodes.get(`${prefix}nav-prev`);
+    const unavailable = { ok: true, json: async () => ({ available: false }) };
+
+    prev.click();
+    assert.equal(panel.style.minHeight, '320px');
+    assert.ok(panel.innerHTML.includes(catalog['common.loading']));
+
+    panel.offsetHeight = 75;
+    prev.click();
+    requests.get('5')(unavailable);
+    await new Promise(setImmediate);
+    assert.equal(panel.style.minHeight, '320px');
+    assert.ok(panel.innerHTML.includes(catalog['common.loading']));
+
+    requests.get('4')(unavailable);
+    await new Promise(setImmediate);
+    assert.equal(panel.style.minHeight, '');
+    assert.ok(panel.innerHTML.includes(catalog[`dash.empty.${energy}`]));
+  });
+}
+
 test('Le motif de novembre est visible dans le détail et dans la vue annuelle', async () => {
   const key = 'dash.warn.monthly_readings_unavailable';
   const valid = { available: true, days: 31, cost: { total: 32, lines: [] } };
   const provisional = { ...valid, deltas: { prelev_jour: 150 }, dynamic_unavailable_reason_key: key };
-  const { nodes, catalog, window } = runElectricityDashboard('fr', valid, async url => {
+  const { nodes, catalog, window } = runCostDashboard('fr', valid, async url => {
     const month = Number(new URLSearchParams(url.split('?')[1]).get('month'));
     return {
       ok: true,
@@ -135,7 +171,7 @@ test('Le motif de novembre est visible dans le détail et dans la vue annuelle',
 test('Une réponse tardive ne masque pas l’erreur du mois sélectionné', async () => {
   const valid = { available: true, days: 31, cost: { total: 32, lines: [] } };
   let finishNovember;
-  const { nodes, catalog } = runElectricityDashboard('fr', valid, url => {
+  const { nodes, catalog } = runCostDashboard('fr', valid, url => {
     if (url.endsWith('month=11')) return new Promise(resolve => { finishNovember = resolve; });
     return Promise.resolve({
       ok: false,

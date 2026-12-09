@@ -1,4 +1,6 @@
   html { font-size: 16px; }
+  /* Laisser les contrôles de période en place quand les détails changent de hauteur. */
+  html.dashboard-page { overflow-anchor: none; }
   body {
     background: var(--bg);
     color: var(--text);
