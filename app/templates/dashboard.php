@@ -70,7 +70,7 @@ $deltaBadge = function (?float $pct, bool $lowerIsBetter, bool $isNew = false, b
 };
 ?>
 <!DOCTYPE html>
-<html class="dashboard-page" lang="<?= $this->e($this->locale()) ?>">
+<html lang="<?= $this->e($this->locale()) ?>">
 <head>
 <?= $this->partial('_head', [
     'title'       => \App\Support\AppName::NAME,

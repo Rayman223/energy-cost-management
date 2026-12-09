@@ -44,13 +44,22 @@ function runCostDashboard(locale, data, fetchMonth, currency = 'EUR', month = 6)
     __INIT_COST__: data, __INIT_YEAR__: 2026, __INIT_MONTH__: month,
     __INIT_GAS_YEAR__: 2026, __INIT_GAS_MONTH__: month,
     __INIT_WATER_YEAR__: 2026, __INIT_WATER_MONTH__: month,
+    scrollY: 0,
+    addEventListener(event, listener) { this[event] = listener; },
   };
+  const document = {
+    documentElement: { clientHeight: 800, style: { overflowAnchor: '' } },
+    body: makeNode(),
+    getElementById: id => nodes.get(id) || null,
+    createElement: makeNode,
+  };
+  document.body.querySelector('.wrap').offsetHeight = 2400;
   vm.runInNewContext(costNavigationSource, {
-    document: { getElementById: id => nodes.get(id) || null, createElement: makeNode },
+    document,
     fetch: fetchMonth,
     window,
   });
-  return { nodes, catalog, window };
+  return { nodes, catalog, window, document };
 }
 
 function render(locale, weighting = 'standard_profile', comparison = {}, energyAmount = 2.16, contractOverrides = {}) {
@@ -138,6 +147,29 @@ for (const [prefix, energy] of [['', 'electricity'], ['gas-', 'gas'], ['water-',
     assert.ok(panel.innerHTML.includes(catalog[`dash.empty.${energy}`]));
   });
 }
+
+test('Un mois sans dépenses laisse la vue en place en bas du dashboard', async () => {
+  let finishRequest;
+  const { nodes, document, window } = runCostDashboard('en', { available: false }, () => new Promise(resolve => {
+    finishRequest = resolve;
+  }));
+  window.scrollY = 1500;
+  nodes.get('water-nav-prev').click();
+  assert.equal(document.body.style.minHeight, '');
+
+  document.body.querySelector('.wrap').offsetHeight = 2100;
+  finishRequest({ ok: true, json: async () => ({ available: false }) });
+  await new Promise(setImmediate);
+  assert.equal(document.body.style.minHeight, '2300px');
+  assert.equal(document.documentElement.style.overflowAnchor, '');
+
+  window.scrollY = 1400;
+  window.scroll();
+  assert.equal(document.body.style.minHeight, '2200px');
+  window.scrollY = 1200;
+  window.scroll();
+  assert.equal(document.body.style.minHeight, '');
+});
 
 test('Le motif de novembre est visible dans le détail et dans la vue annuelle', async () => {
   const key = 'dash.warn.monthly_readings_unavailable';

@@ -203,31 +203,64 @@ function tariffGapHtml(data) {
   return `<div class="tariff-warn">⚠ ${message} ${tr('dash.warn.tariff_gap_hint')}</div>`;
 }
 
+function releaseMonthlyScrollSpace() {
+  const page = document.body;
+  if (!page.style.minHeight) return;
+
+  const visibleBottom = window.scrollY + document.documentElement.clientHeight;
+  const dashboardHeight = page.querySelector('.wrap').offsetHeight;
+  page.style.minHeight = dashboardHeight < visibleBottom ? `${visibleBottom}px` : '';
+}
+
+window.addEventListener('scroll', releaseMonthlyScrollSpace, { passive: true });
+window.addEventListener('resize', releaseMonthlyScrollSpace);
+
+function updateMonthlyLayout(update) {
+  const rootStyle = document.documentElement.style;
+  const overflowAnchor = rootStyle.overflowAnchor;
+  // Réserver la place visible avant de remplacer le détail, même en bas de page.
+  document.body.style.minHeight = `${window.scrollY + document.documentElement.clientHeight}px`;
+  rootStyle.overflowAnchor = 'none';
+  try {
+    update();
+  } finally {
+    releaseMonthlyScrollSpace();
+    rootStyle.overflowAnchor = overflowAnchor;
+  }
+}
+
 function createMonthlyCostLoader(contentId, render) {
   let latestRequest = 0;
 
   return async (cachedCost, fetchCost) => {
     const request = ++latestRequest;
     const content = document.getElementById(contentId);
+    const finish = (update) => {
+      if (request !== latestRequest) return;
+      updateMonthlyLayout(() => {
+        content.style.minHeight = '';
+        update();
+      });
+    };
+
     if (cachedCost) {
-      content.style.minHeight = '';
-      render(cachedCost);
+      finish(() => render(cachedCost));
       return;
     }
 
     // Garder la hauteur du détail pendant le chargement pour éviter un saut de page.
-    if (!content.style.minHeight) content.style.minHeight = `${content.offsetHeight}px`;
-    content.innerHTML = `<div class="async-note">${tr('common.loading')}</div>`;
+    updateMonthlyLayout(() => {
+      if (!content.style.minHeight) content.style.minHeight = `${content.offsetHeight}px`;
+      content.innerHTML = `<div class="async-note">${tr('common.loading')}</div>`;
+    });
 
     try {
       const data = await fetchCost();
-      if (request === latestRequest) render(data);
+      finish(() => render(data));
     } catch {
-      if (request === latestRequest) {
+      finish(() => {
         content.innerHTML = `<div class="async-note async-note--error">${tr('dash.load_error')}</div>`;
-      }
-    } finally {
-      if (request === latestRequest) content.style.minHeight = '';
+      });
     }
   };
 }
@@ -542,12 +575,11 @@ function createMonthlyCostLoader(contentId, render) {
         <div class="ymc-kwh"></div>
         <div class="ymc-savings"></div>
         <div class="ymc-status ymc-nd"></div>`;
-      card.addEventListener('click', () => {
+      card.addEventListener('click', () => updateMonthlyLayout(() => {
         navMonth = m;
         setNavMode('month');
-        updateNav();
         loadMonthCost(navYear, navMonth);
-      });
+      }));
       grid.appendChild(card);
 
       if (!isFuture) {
@@ -967,12 +999,11 @@ function createMonthlyCostLoader(contentId, render) {
         <div class="ymc-cost ymc-loading">${isFuture ? '<span class="ymc-nd">—</span>' : '…'}</div>
         <div class="ymc-kwh"></div>`;
 
-      card.addEventListener('click', () => {
+      card.addEventListener('click', () => updateMonthlyLayout(() => {
         gasNavMonth = m;
         setGasNavMode('month');
-        updateGasNav();
         loadMonthGasCost(gasNavYear, gasNavMonth);
-      });
+      }));
       grid.appendChild(card);
 
       if (!isFuture) {
@@ -1171,12 +1202,11 @@ function createMonthlyCostLoader(contentId, render) {
         <div class="ymc-cost ymc-loading">${isFuture ? '<span class="ymc-nd">—</span>' : '…'}</div>
         <div class="ymc-kwh"></div>`;
 
-      card.addEventListener('click', () => {
+      card.addEventListener('click', () => updateMonthlyLayout(() => {
         wNavMonth = m;
         setWaterNavMode('month');
-        updateWaterNav();
         loadMonthWater(wNavYear, wNavMonth);
-      });
+      }));
       grid.appendChild(card);
 
       if (!isFuture) {
