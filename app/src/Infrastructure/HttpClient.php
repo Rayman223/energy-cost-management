@@ -118,15 +118,17 @@ final class HttpClient
 
         $body   = curl_exec($ch);
         $error  = curl_error($ch);
+        $errno  = curl_errno($ch);
         $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
 
         return [
-            'ok'      => $error === '' && $status >= 200 && $status < 300,
-            'status'  => $status,
-            'error'   => $error,
-            'body'    => is_string($body) ? $body : '',
-            'headers' => $responseHeaders,
+            'ok'         => $error === '' && $status >= 200 && $status < 300,
+            'status'     => $status,
+            'error'      => $error,
+            'curl_errno' => $errno,
+            'body'       => is_string($body) ? $body : '',
+            'headers'    => $responseHeaders,
         ];
     }
 
