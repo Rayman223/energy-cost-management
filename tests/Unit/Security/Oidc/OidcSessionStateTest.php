@@ -73,4 +73,20 @@ final class OidcSessionStateTest extends TestCase
     {
         self::assertSame('openid_connect_code_verifier', OidcSessionState::CODE_VERIFIER_KEY);
     }
+
+    public function testRememberLoginIsCarriedToOneCallback(): void
+    {
+        OidcSessionState::setRememberLogin(true);
+
+        self::assertTrue(OidcSessionState::takeRememberLogin());
+        self::assertFalse(OidcSessionState::takeRememberLogin());
+    }
+
+    public function testNewFlowCanReplaceThePreviousOptIn(): void
+    {
+        OidcSessionState::setRememberLogin(true);
+        OidcSessionState::setRememberLogin(false);
+
+        self::assertFalse(OidcSessionState::takeRememberLogin());
+    }
 }

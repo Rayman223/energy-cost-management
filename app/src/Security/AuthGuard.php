@@ -65,7 +65,7 @@ final class AuthGuard
 
         WebAccessGuard::enforceIp($security, $jsonResponse);
 
-        $userId = AuthSession::userId();
+        $userId = $jsonResponse ? AuthSession::userId() : self::browserUserId($config);
         if ($userId !== null) {
             self::enforceActiveAccount($config, $userId, $jsonResponse);
 
@@ -73,6 +73,22 @@ final class AuthGuard
         }
 
         self::requireLogin($jsonResponse);
+    }
+
+    /**
+     * La restauration démarre lors d'une navigation. Les actions et l'API
+     * continuent de s'appuyer sur la session PHP déjà authentifiée.
+     *
+     * @param array<string, mixed> $config
+     */
+    public static function browserUserId(array $config): ?int
+    {
+        $userId = AuthSession::userId();
+        if ($userId !== null || !in_array($_SERVER['REQUEST_METHOD'] ?? '', ['GET', 'HEAD'], true)) {
+            return $userId;
+        }
+
+        return RememberedLogin::restore($config);
     }
 
     /**

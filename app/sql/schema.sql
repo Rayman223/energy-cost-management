@@ -147,6 +147,14 @@ CREATE TABLE IF NOT EXISTS users (
     UNIQUE KEY uq_users_oidc (oidc_iss, oidc_sub)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS remembered_logins (
+    token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+    user_id BIGINT UNSIGNED NOT NULL,
+    expires_at DATETIME NOT NULL,
+    INDEX idx_remembered_logins_expiry (expires_at),
+    CONSTRAINT fk_remembered_logins_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Soutien volontaire et reçus Stripe (#120). Les ajustements peuvent arriver
 -- avant le paiement ; ils sont rapprochés par payment_intent au calcul annuel.
 CREATE TABLE IF NOT EXISTS support_donations (

@@ -5,12 +5,11 @@ declare(strict_types=1);
 use App\Http\SecurityHeaders;
 use App\I18n\Locale;
 use App\Security\AuthGuard;
-use App\Security\AuthSession;
 use App\Security\Csrf;
 use App\Security\Oidc\OidcClientFactory;
+use App\Security\Session;
 use App\Security\WebAccessGuard;
 use App\Support\SafeRedirect;
-use App\Support\Url;
 use App\View\ViewFactory;
 
 $config = require __DIR__ . '/../bootstrap.php';
@@ -35,7 +34,7 @@ if ($oidcEnabled) {
     WebAccessGuard::enforceIp($security);
 
     // Déjà connecté : inutile d'afficher la page, on repart vers la cible.
-    if (AuthSession::userId() !== null) {
+    if (AuthGuard::browserUserId($config) !== null) {
         header('Location: ' . $next, true, 302);
         exit;
     }
@@ -46,7 +45,6 @@ if ($oidcEnabled) {
         $providers[] = [
             'key'   => $key,
             'label' => $label,
-            'href'  => Url::to('auth/login') . '?provider=' . rawurlencode($key) . '&next=' . rawurlencode($next),
         ];
     }
 
@@ -54,9 +52,10 @@ if ($oidcEnabled) {
     $view = ViewFactory::create(__DIR__ . '/../templates', $locale, (string) ($config['i18n']['default_locale'] ?? 'fr'));
 
     echo $view->render('login-oidc', [
-        'next'      => $next,
-        'providers' => $providers,
-        'available' => Locale::available($config),
+        'next'         => $next,
+        'providers'    => $providers,
+        'showRemember' => Session::isHttps(),
+        'available'    => Locale::available($config),
     ]);
 
     return;

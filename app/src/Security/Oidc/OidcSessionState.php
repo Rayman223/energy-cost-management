@@ -23,6 +23,7 @@ final class OidcSessionState
 {
     /** Clé de session où la lib mémorise le `code_verifier` PKCE. */
     public const CODE_VERIFIER_KEY = 'openid_connect_code_verifier';
+    private const REMEMBER_LOGIN_KEY = 'auth_oidc_remember_login';
 
     /**
      * Oublie le `code_verifier` d'un flux antérieur. À n'appeler qu'à
@@ -32,5 +33,18 @@ final class OidcSessionState
     public static function forgetCodeVerifier(): void
     {
         unset($_SESSION[self::CODE_VERIFIER_KEY]);
+    }
+
+    public static function setRememberLogin(bool $remember): void
+    {
+        $_SESSION[self::REMEMBER_LOGIN_KEY] = $remember;
+    }
+
+    public static function takeRememberLogin(): bool
+    {
+        $remember = ($_SESSION[self::REMEMBER_LOGIN_KEY] ?? false) === true;
+        unset($_SESSION[self::REMEMBER_LOGIN_KEY]);
+
+        return $remember;
     }
 }

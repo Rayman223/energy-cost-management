@@ -25,7 +25,6 @@ use App\Http\SecurityHeaders;
 use App\Http\ServerError;
 use App\I18n\Locale;
 use App\Security\AuthGuard;
-use App\Security\AuthSession;
 use App\Security\WebAccessGuard;
 use App\Support\Adsense;
 use App\Support\Dates;
@@ -82,7 +81,7 @@ SecurityHeaders::send($config);
 // (qui contournerait AuthGuard). En Basic Auth / OIDC désactivé, on n'y entre pas.
 if (AuthGuard::isOidcEnabled($config)) {
     WebAccessGuard::enforceIp($config['web_security'] ?? []); // allowlist IP avant tout démarrage de session
-    if (AuthSession::userId() === null) {
+    if (AuthGuard::browserUserId($config) === null) {
         $locale  = Locale::resolve($config, null);
         $landing = ViewFactory::create(__DIR__ . '/../templates', $locale, (string) ($config['i18n']['default_locale'] ?? 'fr'));
 
