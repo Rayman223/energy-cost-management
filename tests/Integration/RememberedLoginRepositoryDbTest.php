@@ -9,7 +9,10 @@ use App\Repository\RememberedLoginRepository;
 use App\Repository\UserRepository;
 use App\Security\AuthGuard;
 use App\Security\AuthSession;
+use App\Security\RememberedLogin;
 use PHPUnit\Framework\Attributes\BackupGlobals;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 
 final class RememberedLoginRepositoryDbTest extends DatabaseTestCase
 {
@@ -77,9 +80,7 @@ final class RememberedLoginRepositoryDbTest extends DatabaseTestCase
     #[BackupGlobals(true)]
     public function testRevocationEndsAllPhpSessionsFromTheSameRememberedLogin(): void
     {
-        $configDir = \dirname(__DIR__, 2) . '/app/config';
-        $config = ConfigLoader::load($configDir . '/config.php', $configDir . '/config.local.php');
-        $config['database']['name'] = self::testDatabaseName($config['database']['name']);
+        $config = $this->testConfig();
         $hash = hash('sha256', 'restored browser');
         $otherHash = hash('sha256', 'another browser');
         $this->tokens->create($this->userId, $hash, time() + 600);
@@ -95,5 +96,36 @@ final class RememberedLoginRepositoryDbTest extends DatabaseTestCase
 
         AuthSession::login($this->userId, $otherHash);
         self::assertSame($this->userId, AuthGuard::sessionUserId($config));
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testLogoutRevokesBothSessionAndCookieWhenTheyReferToDifferentLogins(): void
+    {
+        $sessionHash = hash('sha256', 'restored browser');
+        $currentCookie = str_repeat('a', 64);
+        $cookieHash = hash('sha256', $currentCookie);
+        $otherHash = hash('sha256', 'another browser');
+        foreach ([$sessionHash, $cookieHash, $otherHash] as $hash) {
+            $this->tokens->create($this->userId, $hash, time() + 600);
+        }
+
+        AuthSession::login($this->userId, $sessionHash);
+        $_COOKIE[RememberedLogin::COOKIE] = $currentCookie;
+        RememberedLogin::revoke($this->testConfig());
+
+        self::assertNull($this->tokens->activeUserId($sessionHash));
+        self::assertNull($this->tokens->activeUserId($cookieHash));
+        self::assertSame($this->userId, $this->tokens->activeUserId($otherHash));
+    }
+
+    /** @return array<string, mixed> */
+    private function testConfig(): array
+    {
+        $configDir = \dirname(__DIR__, 2) . '/app/config';
+        $config = ConfigLoader::load($configDir . '/config.php', $configDir . '/config.local.php');
+        $config['database']['name'] = self::testDatabaseName($config['database']['name']);
+
+        return $config;
     }
 }

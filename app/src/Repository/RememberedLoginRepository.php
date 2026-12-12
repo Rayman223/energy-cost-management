@@ -32,9 +32,9 @@ final class RememberedLoginRepository
         return $userId === false ? null : (int) $userId;
     }
 
-    public function revoke(string $hash): void
+    public function revoke(string $hash, ?string $otherHash = null): void
     {
-        $this->pdo->prepare('DELETE FROM remembered_logins WHERE token_hash = ?')->execute([$hash]);
+        $this->pdo->prepare('DELETE FROM remembered_logins WHERE token_hash IN (?, ?)')->execute([$hash, $otherHash]);
     }
 
     public function deleteExpired(): void

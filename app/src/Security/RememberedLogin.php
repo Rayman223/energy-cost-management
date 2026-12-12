@@ -23,11 +23,12 @@ final class RememberedLogin
         }
 
         $tokens = new RememberedLoginRepository($pdo);
-        $previousHash = AuthSession::rememberedLoginHash() ?? self::cookieHash();
+        $cookieHash = self::cookieHash();
+        $previousHash = AuthSession::rememberedLoginHash() ?? $cookieHash;
 
         try {
             if ($previousHash !== null) {
-                $tokens->revoke($previousHash);
+                $tokens->revoke($previousHash, $cookieHash);
             }
             if ($enabled) {
                 $token = bin2hex(random_bytes(32));
@@ -91,9 +92,11 @@ final class RememberedLogin
     /** @param array<string, mixed> $config */
     public static function revoke(array $config): void
     {
-        $hash = AuthSession::rememberedLoginHash() ?? self::cookieHash();
+        // Des réponses concurrentes peuvent désynchroniser les deux cookies.
+        $cookieHash = self::cookieHash();
+        $hash = AuthSession::rememberedLoginHash() ?? $cookieHash;
         if ($hash !== null) {
-            self::repository($config)->revoke($hash);
+            self::repository($config)->revoke($hash, $cookieHash);
         }
         if (isset($_COOKIE[self::COOKIE])) {
             self::sendCookie('', 1);

@@ -78,8 +78,6 @@ if ($isForm && !Csrf::validate($_POST[Csrf::FIELD] ?? null)) {
     exit;
 }
 
-$remember = $isCallback && OidcSessionState::takeRememberLogin();
-
 try {
     $providers = OidcClientFactory::providersFromConfig($oidcConfig);
     if ($providers === []) {
@@ -197,6 +195,9 @@ try {
         }
     }
 
+    // Un ancien callback peut arriver pendant un autre flux. Le retour vérifié
+    // est seul à consommer le choix conservé en session.
+    $remember = $isCallback && OidcSessionState::takeRememberLogin();
     $issuer = (string) ($providerConfig['issuer'] ?? '');
 
     if (!is_array($config['database'] ?? null)) {
@@ -257,7 +258,6 @@ try {
     header('Location: ' . $next, true, 302);
     exit;
 } catch (\Throwable $e) {
-    OidcSessionState::takeRememberLogin();
     // Un endpoint déplacé côté IdP peut faire échouer l'auth avec une découverte
     // mise en cache périmée : on invalide l'entrée pour re-découvrir au prochain
     // essai plutôt que de rester bloqué jusqu'au TTL.
