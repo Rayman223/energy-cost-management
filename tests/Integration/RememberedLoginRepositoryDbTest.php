@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use App\Config\ConfigLoader;
 use App\Repository\RememberedLoginRepository;
 use App\Repository\UserRepository;
+use App\Security\AuthGuard;
+use App\Security\AuthSession;
+use PHPUnit\Framework\Attributes\BackupGlobals;
 
 final class RememberedLoginRepositoryDbTest extends DatabaseTestCase
 {
@@ -68,5 +72,28 @@ final class RememberedLoginRepositoryDbTest extends DatabaseTestCase
         $this->clean();
         self::assertNull($this->tokens->activeUserId($hash));
         self::assertSame(0, (int) $this->pdo()->query('SELECT COUNT(*) FROM remembered_logins WHERE user_id = ' . $this->userId)->fetchColumn());
+    }
+
+    #[BackupGlobals(true)]
+    public function testRevocationEndsAllPhpSessionsFromTheSameRememberedLogin(): void
+    {
+        $configDir = \dirname(__DIR__, 2) . '/app/config';
+        $config = ConfigLoader::load($configDir . '/config.php', $configDir . '/config.local.php');
+        $config['database']['name'] = self::testDatabaseName($config['database']['name']);
+        $hash = hash('sha256', 'restored browser');
+        $otherHash = hash('sha256', 'another browser');
+        $this->tokens->create($this->userId, $hash, time() + 600);
+        $this->tokens->create($this->userId, $otherHash, time() + 600);
+
+        AuthSession::login($this->userId, $hash);
+        self::assertSame($this->userId, AuthGuard::sessionUserId($config));
+
+        // The browser signs out in another PHP session associated with this grant.
+        $this->tokens->revoke($hash);
+        self::assertNull(AuthGuard::sessionUserId($config));
+        self::assertNull(AuthSession::userId());
+
+        AuthSession::login($this->userId, $otherHash);
+        self::assertSame($this->userId, AuthGuard::sessionUserId($config));
     }
 }

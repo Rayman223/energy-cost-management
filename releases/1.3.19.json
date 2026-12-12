@@ -3,7 +3,7 @@
   "announcements": {
     "en": {
       "title": "Version 1.3.19",
-      "content": "**Sign-in**\n- On HTTPS deployments, select Remember me when signing in with a provider such as GitHub. This browser can reopen the app without signing in again for up to 30 days. The option starts unchecked, and signing out revokes it for that browser. The option and cookie policy are available in English, French, Dutch, and German.\n\n**Self-hosting and tests**\n- Apply the database migration to support remembered sign-ins. It stores a hash and expiry for each browser token. The installation schema has the same table.\n- Add regression coverage for the sign-in form, the provider round trip, and token expiry and revocation."
+      "content": "**Sign-in**\n- On HTTPS deployments, select Remember me when signing in with a provider such as GitHub. This browser can reopen the app without signing in again for up to 30 days. The option starts unchecked, and signing out ends every session restored from the same browser token. The option and cookie policy are available in English, French, Dutch, and German.\n- Start provider sign-in with a separate browser navigation so the app can restrict form submissions to its own origin.\n\n**Self-hosting and tests**\n- Apply the database migration to support remembered sign-ins. It stores a hash and expiry for each browser token. The installation schema has the same table.\n- Add regression coverage for the sign-in form, navigation to the provider, and expiry and revocation across related sessions."
     }
   }
 }

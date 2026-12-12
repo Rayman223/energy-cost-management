@@ -63,7 +63,14 @@ Session::start();
 // Le retour de l'IdP reprend uniquement le contexte stocké à l'initiation.
 $isCallback = isset($_GET['code']) || isset($_GET['error']) || isset($_GET['state']);
 $isForm = !$isCallback && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
-$input = $isForm ? $_POST : $_GET;
+$hasPendingLogin = !$isCallback && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && isset($_GET['begin']);
+$pending = $hasPendingLogin ? OidcSessionState::takePendingLogin($_GET['begin']) : null;
+if ($hasPendingLogin && $pending === null) {
+    header('Location: ' . Url::to('login'), true, 302);
+    exit;
+}
+
+$input = $pending ?? ($isForm ? $_POST : $_GET);
 $requestedNext = $isCallback ? ($_SESSION['auth_next'] ?? null) : ($input['next'] ?? null);
 $next = SafeRedirect::sanitize(is_string($requestedNext) ? $requestedNext : $home, $home);
 if ($isForm && !Csrf::validate($_POST[Csrf::FIELD] ?? null)) {
@@ -91,7 +98,7 @@ try {
         $requestedProvider = $input['provider'] ?? null;
         $key = is_string($requestedProvider) ? $requestedProvider : '';
         if (!isset($providers[$key])) {
-            if (!$isForm && count($providers) === 1) {
+            if (!$isForm && !$hasPendingLogin && count($providers) === 1) {
                 $key = (string) array_key_first($providers); // rétro-compat bookmarks
             } else {
                 // Choix ambigu : renvoyer vers la page de sélection brandée.
@@ -99,6 +106,25 @@ try {
                 exit;
             }
         }
+
+        if ($isForm) {
+            // Une navigation depuis un document intermédiaire permet de garder
+            // form-action 'self' quand le fournisseur est sur une autre origine.
+            $nonce = OidcSessionState::prepareLogin(
+                $key,
+                $next,
+                ($_POST['remember_login'] ?? null) === '1' && Session::isHttps(),
+            );
+            $url = htmlspecialchars(Url::to('auth/login') . '?begin=' . $nonce, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $label = htmlspecialchars((string) ($providers[$key]['label'] ?? ucfirst($key)), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            header('Content-Type: text/html; charset=utf-8');
+            header('Cache-Control: no-store');
+            header('Referrer-Policy: no-referrer');
+            echo '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=' . $url
+                . '"><title>' . $label . '</title><a href="' . $url . '">' . $label . '</a>';
+            exit;
+        }
+
         $_SESSION['auth_oidc_provider'] = $key;
         $_SESSION['auth_next'] = $next;
 
@@ -112,12 +138,17 @@ try {
         // fournisseur. L'id lié provient de la session authentifiée — jamais du
         // client — et la liaison ne se conclut qu'avec une preuve OIDC complète.
         // On repart d'un état propre à chaque initiation (pas de flag résiduel).
-        if (!$isForm && ($_GET['link'] ?? '') === '1' && AuthSession::userId() !== null) {
-            $_SESSION['auth_link_user_id'] = AuthSession::userId();
+        if (!$hasPendingLogin && ($_GET['link'] ?? '') === '1') {
+            $linkUserId = AuthGuard::sessionUserId($config);
+            if ($linkUserId === null) {
+                header('Location: ' . Url::to('account') . '?link_error=aborted', true, 302);
+                exit;
+            }
+            $_SESSION['auth_link_user_id'] = $linkUserId;
         } else {
             unset($_SESSION['auth_link_user_id']);
         }
-        OidcSessionState::setRememberLogin($isForm && ($_POST['remember_login'] ?? null) === '1' && Session::isHttps());
+        OidcSessionState::setRememberLogin(($pending['remember'] ?? false) && Session::isHttps());
     }
     $providerConfig = $providers[$key];
 
@@ -176,7 +207,6 @@ try {
 
     // Mode liaison (#137). La clé de config (google, microsoft…) est la valeur
     // stockée en base — plus fiable que providerLabel() pour un IdP auto-hébergé.
-    $sessionUserId = AuthSession::userId();
     $linkFlag = isset($_SESSION['auth_link_user_id']) && is_int($_SESSION['auth_link_user_id'])
         ? $_SESSION['auth_link_user_id']
         : null;
@@ -186,6 +216,7 @@ try {
     // le retour de l'IdP (ex. déconnexion dans un autre onglet), retomber sur
     // provision() créerait le doublon que la liaison visait justement à éviter.
     if ($linkFlag !== null) {
+        $sessionUserId = AuthGuard::sessionUserId($config);
         unset($_SESSION['auth_link_user_id'], $_SESSION['auth_oidc_provider'], $_SESSION['auth_next']);
         $account = WebAccessGuard::appRootPath() . '/account';
 

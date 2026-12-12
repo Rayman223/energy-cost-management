@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Security;
 
+use App\Security\Oidc\OidcSessionState;
+
 /**
  * État d'authentification stocké en session : l'identifiant de l'utilisateur
  * connecté. S'appuie sur {@see Session} (cookies durcis).
@@ -41,6 +43,7 @@ final class AuthSession
     {
         Session::start();
         unset($_SESSION[self::KEY], $_SESSION[self::REMEMBERED_LOGIN]);
+        OidcSessionState::forgetLogin();
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_regenerate_id(true);
         }

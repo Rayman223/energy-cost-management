@@ -64,7 +64,7 @@ final class RememberedLogin
         $userId = null;
         if ($hash !== null) {
             try {
-                $userId = self::repository($config)->activeUserId($hash);
+                $userId = self::activeUserId($config, $hash);
             } catch (Throwable $e) {
                 ServerError::log($e, 'auth/remembered-login/restore');
 
@@ -80,6 +80,12 @@ final class RememberedLogin
         AuthSession::login($userId, $hash);
 
         return $userId;
+    }
+
+    /** @param array<string, mixed> $config */
+    public static function activeUserId(array $config, string $hash): ?int
+    {
+        return self::repository($config)->activeUserId($hash);
     }
 
     /** @param array<string, mixed> $config */

@@ -89,4 +89,29 @@ final class OidcSessionStateTest extends TestCase
 
         self::assertFalse(OidcSessionState::takeRememberLogin());
     }
+
+    public function testOnlyMatchingNavigationCanConsumePendingLogin(): void
+    {
+        $nonce = OidcSessionState::prepareLogin('github', '/account', true);
+
+        self::assertNull(OidcSessionState::takePendingLogin('wrong'));
+        self::assertSame(
+            ['provider' => 'github', 'next' => '/account', 'remember' => true],
+            OidcSessionState::takePendingLogin($nonce),
+        );
+        self::assertNull(OidcSessionState::takePendingLogin($nonce));
+    }
+
+    public function testLogoutDiscardsPendingNavigationAndCallbackContext(): void
+    {
+        $nonce = OidcSessionState::prepareLogin('github', '/account', true);
+        OidcSessionState::setRememberLogin(true);
+        $_SESSION['auth_oidc_provider'] = 'github';
+
+        OidcSessionState::forgetLogin();
+
+        self::assertNull(OidcSessionState::takePendingLogin($nonce));
+        self::assertFalse(OidcSessionState::takeRememberLogin());
+        self::assertArrayNotHasKey('auth_oidc_provider', $_SESSION);
+    }
 }
