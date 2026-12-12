@@ -8,6 +8,8 @@ use RuntimeException;
 
 final class ScheduledTaskRunner
 {
+    public const EXIT_SKIPPED = 75;
+
     public function __construct(private readonly string $root)
     {
     }
@@ -38,6 +40,12 @@ final class ScheduledTaskRunner
         }
     }
 
+    public function isPaused(): bool
+    {
+        clearstatcache();
+        return is_file($this->root . '/var/cron-paused') || is_file($this->root . '/var/maintenance');
+    }
+
     /** @param list<string> $arguments */
     public function run(string $job, array $arguments = []): int
     {
@@ -56,11 +64,11 @@ final class ScheduledTaskRunner
         }
         if (!flock($lock, LOCK_EX | LOCK_NB)) {
             fclose($lock);
-            return 75;
+            return self::EXIT_SKIPPED;
         }
         try {
-            if (is_file($this->root . '/var/cron-paused') || is_file($this->root . '/var/maintenance')) {
-                return 75;
+            if ($this->isPaused()) {
+                return self::EXIT_SKIPPED;
             }
             $log = $this->root . '/logs/' . $job . '.log';
             if (is_file($log) && filesize($log) > 1048576) {
@@ -89,7 +97,7 @@ final class ScheduledTaskRunner
                 if ($log !== null && @file_put_contents($log, $logHeader . "\n" . $output, FILE_APPEND) === false) {
                     fwrite(STDERR, "Task log unavailable; task result and notifications retained.\n");
                 }
-                if ($backfill) {
+                if ($backfill || $status === self::EXIT_SKIPPED) {
                     return $status;
                 }
                 $missing = [];

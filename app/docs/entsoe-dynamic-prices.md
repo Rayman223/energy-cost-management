@@ -577,11 +577,22 @@ tail -f /mnt/user/www/energy-cost/data/logs/dynamic-prices.log
 ```
 
 Codes : 0 = succès, 1 = erreur, 2 = profils manquants (constat attendu), 75 =
-tâche déjà active ou suspendue. Le relais de notifications reste sur l’hôte ;
+tâche déjà active ou suspendue, y compris si une pause intervient pendant
+l’import de prix. Le relais de notifications reste sur l’hôte ;
 voir le [guide Unraid](unraid-containers.md). Les crontabs classiques ci-dessus
 concernent uniquement les hébergements sans scheduler interne.
 
 ## 10. Dépannage
+
+En cas d’erreur temporaire d’ENTSO-E (par exemple une réponse tronquée, un HTTP
+599 ou un HTTP 400 avec `connect timeout error occurred`), l’import retente la
+même requête après 5 puis 15 secondes, avec le `timeout` configuré pour chaque
+appel. Le journal privé indique les nouvelles tentatives avec `[RETRY]`. Si la
+dernière tentative échoue, le relais Unraid peut signaler l’échec de la tâche
+planifiée. Le rattrapage manuel applique les mêmes tentatives et renvoie son
+code de sortie à l’opérateur.
+Une pause du scheduler arrête l’import avant la prochaine requête et conserve
+l’état des alertes.
 
 | Symptôme | Cause probable | Action |
 | --- | --- | --- |
