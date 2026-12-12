@@ -583,6 +583,13 @@ concernent uniquement les hébergements sans scheduler interne.
 
 ## 10. Dépannage
 
+En cas d’erreur temporaire d’ENTSO-E (par exemple HTTP 599 ou HTTP 400 avec
+`connect timeout error occurred`), l’import retente la même requête après 5 puis
+15 secondes, avec le `timeout` configuré pour chaque appel. Le journal privé
+indique les nouvelles tentatives avec `[RETRY]`. Si la dernière tentative échoue,
+le relais Unraid peut signaler l’échec de la tâche planifiée. Le rattrapage manuel
+applique les mêmes tentatives et renvoie son code de sortie à l’opérateur.
+
 | Symptôme | Cause probable | Action |
 | --- | --- | --- |
 | `[SKIP] Tarif dynamique désactivé` | `dynamic_prices.enabled` encore à `false` | Étape 3 |

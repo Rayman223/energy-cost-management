@@ -86,14 +86,27 @@ if ($backfill !== null) {
 $from = $backfill->from ?? new DateTimeImmutable('today 00:00');
 $to   = $backfill->to ?? $from->modify('+2 days');
 
+$http = new HttpClient();
+$parser = new EntsoePriceParser();
 $hadError = false;
 foreach ($zones as $zone) {
     $client = new EntsoePriceClient(
-        http:          new HttpClient(),
-        parser:        new EntsoePriceParser(),
+        get:           $http->get(...),
+        parser:        $parser,
         apiUrl:        (string) ($dynCfg['api_url'] ?? 'https://web-api.tp.entsoe.eu/api'),
         securityToken: $token,
         biddingZone:   $zone,
+        waitBeforeRetry: static function (int $attempt, int $delay, int $status, int $errno) use ($zone): void {
+            echo sprintf(
+                "[RETRY] %s : ENTSO-E HTTP %d, cURL %d. Tentative %d dans %d s.\n",
+                $zone,
+                $status,
+                $errno,
+                $attempt,
+                $delay,
+            );
+            sleep($delay);
+        },
         timeout:       (int) ($dynCfg['timeout'] ?? 30),
     );
 
