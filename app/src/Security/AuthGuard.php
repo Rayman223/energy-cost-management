@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Security;
 
 use App\Http\JsonResponse;
+use App\Http\ServerError;
 use App\Infrastructure\Database;
 
 /**
@@ -65,14 +66,58 @@ final class AuthGuard
 
         WebAccessGuard::enforceIp($security, $jsonResponse);
 
-        $userId = AuthSession::userId();
+        $userId = $jsonResponse ? self::sessionUserId($config) : self::browserUserId($config);
         if ($userId !== null) {
-            self::enforceActiveAccount($config, $userId, $jsonResponse);
+            if (AuthSession::rememberedLoginHash() === null) {
+                self::enforceActiveAccount($config, $userId, $jsonResponse);
+            }
 
             return;
         }
 
         self::requireLogin($jsonResponse);
+    }
+
+    /**
+     * La restauration démarre lors d'une navigation. Les actions et l'API
+     * continuent de s'appuyer sur la session PHP déjà authentifiée.
+     *
+     * @param array<string, mixed> $config
+     */
+    public static function browserUserId(array $config): ?int
+    {
+        $userId = self::sessionUserId($config);
+        if ($userId !== null || AuthSession::rememberedLoginHash() !== null
+            || !in_array($_SERVER['REQUEST_METHOD'] ?? '', ['GET', 'HEAD'], true)
+        ) {
+            return $userId;
+        }
+
+        return RememberedLogin::restore($config);
+    }
+
+    /** @param array<string, mixed> $config */
+    public static function sessionUserId(array $config): ?int
+    {
+        $userId = AuthSession::userId();
+        $hash = AuthSession::rememberedLoginHash();
+        if ($userId === null || $hash === null) {
+            return $userId;
+        }
+
+        try {
+            if (RememberedLogin::activeUserId($config, $hash) === $userId) {
+                return $userId;
+            }
+        } catch (\Throwable $e) {
+            ServerError::log($e, 'auth/remembered-login/session');
+
+            return null;
+        }
+
+        AuthSession::logout();
+
+        return null;
     }
 
     /**

@@ -15,7 +15,7 @@ use App\Repository\TariffRepository;
 use App\Repository\UserRepository;
 use App\Repository\UtilityReadingRepository;
 use App\Security\AuthGuard;
-use App\Security\AuthSession;
+use App\Security\RememberedLogin;
 use App\Security\UserContext;
 use App\Security\WebAccessGuard;
 use App\Seo\PageMeta;
@@ -92,13 +92,12 @@ try {
 
     // Détection de session SANS l'exiger.
     //
-    // On ne sonde la session que si un cookie de session existe déjà :
-    // AuthSession::userId() appelle Session::start(), qui poserait un PHPSESSID à
-    // un visiteur anonyme qui n'en a aucun besoin — la page de confidentialité
-    // décrit ce cookie comme strictement nécessaire, une page publique ne doit pas
-    // le contredire.
+    // Une page publique ne démarre une session que si le navigateur présente
+    // déjà un cookie d'authentification.
     if (AuthGuard::isOidcEnabled($config)) {
-        $userId = isset($_COOKIE[session_name()]) ? AuthSession::userId() : null;
+        $userId = isset($_COOKIE[session_name()]) || isset($_COOKIE[RememberedLogin::COOKIE])
+            ? AuthGuard::browserUserId($config)
+            : null;
     } else {
         // Mono-tenant : l'utilisateur est déjà authentifié par AuthGuard ci-dessus.
         $userId = UserContext::currentWebUserId($pdo, $config);

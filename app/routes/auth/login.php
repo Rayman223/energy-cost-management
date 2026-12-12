@@ -7,8 +7,8 @@ declare(strict_types=1);
  * et de callback (redirect_uri pointe sur ce fichier). À la 1re connexion, le
  * compte est auto-créé (inscription ouverte).
  *
- * Multi-fournisseurs : le fournisseur est choisi à l'initiation via `?provider=`
- * puis mémorisé en session (`auth_oidc_provider`) et relu au callback — le
+ * Multi-fournisseurs : le fournisseur est choisi à l'initiation via le formulaire
+ * de connexion ou `?provider=`, puis conservé en session et relu au callback. Le
  * redirect_uri reste unique et sans query (contrainte Microsoft/Google + routeur
  * à correspondance exacte).
  *
@@ -26,6 +26,7 @@ use App\Repository\UserIdentityRepository;
 use App\Security\AccountProvisioner;
 use App\Security\AuthGuard;
 use App\Security\AuthSession;
+use App\Security\Csrf;
 use App\Security\IdentityLinker;
 use App\Security\OAuth\GithubOAuthClient;
 use App\Security\Oidc\OidcAuthFailure;
@@ -33,6 +34,7 @@ use App\Security\Oidc\OidcClientFactory;
 use App\Security\Oidc\OidcDiscoveryCache;
 use App\Security\Oidc\OidcDisplayName;
 use App\Security\Oidc\OidcSessionState;
+use App\Security\RememberedLogin;
 use App\Security\Session;
 use App\Security\WebAccessGuard;
 use App\Support\SafeRedirect;
@@ -58,9 +60,23 @@ if (!is_array($oidcConfig) || AuthGuard::isOidcEnabled($config) === false) {
 
 Session::start();
 
-// Cible de redirection post-connexion (protégée contre l'open redirect).
-$next = SafeRedirect::sanitize((string) ($_GET['next'] ?? $_SESSION['auth_next'] ?? $home), $home);
-$_SESSION['auth_next'] = $next;
+// Le retour de l'IdP reprend uniquement le contexte stocké à l'initiation.
+$isCallback = isset($_GET['code']) || isset($_GET['error']) || isset($_GET['state']);
+$isForm = !$isCallback && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
+$hasPendingLogin = !$isCallback && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && isset($_GET['begin']);
+$pending = $hasPendingLogin ? OidcSessionState::takePendingLogin($_GET['begin']) : null;
+if ($hasPendingLogin && $pending === null) {
+    header('Location: ' . Url::to('login'), true, 302);
+    exit;
+}
+
+$input = $pending ?? ($isForm ? $_POST : $_GET);
+$requestedNext = $isCallback ? ($_SESSION['auth_next'] ?? null) : ($input['next'] ?? null);
+$next = SafeRedirect::sanitize(is_string($requestedNext) ? $requestedNext : $home, $home);
+if ($isForm && !Csrf::validate($_POST[Csrf::FIELD] ?? null)) {
+    header('Location: ' . Url::to('login') . '?next=' . rawurlencode($next), true, 303);
+    exit;
+}
 
 try {
     $providers = OidcClientFactory::providersFromConfig($oidcConfig);
@@ -71,16 +87,16 @@ try {
 
     // Résolution du fournisseur. Au callback, l'IdP ne renvoie ni ?provider ni
     // query personnalisée : on relit la clé mémorisée à l'initiation.
-    $isCallback = isset($_GET['code']) || isset($_GET['error']) || isset($_GET['state']);
     if ($isCallback) {
         $key = (string) ($_SESSION['auth_oidc_provider'] ?? '');
         if (!isset($providers[$key])) {
             throw new \RuntimeException('OIDC callback without provider context');
         }
     } else {
-        $key = is_string($_GET['provider'] ?? null) ? (string) $_GET['provider'] : '';
+        $requestedProvider = $input['provider'] ?? null;
+        $key = is_string($requestedProvider) ? $requestedProvider : '';
         if (!isset($providers[$key])) {
-            if (count($providers) === 1) {
+            if (!$isForm && !$hasPendingLogin && count($providers) === 1) {
                 $key = (string) array_key_first($providers); // rétro-compat bookmarks
             } else {
                 // Choix ambigu : renvoyer vers la page de sélection brandée.
@@ -88,7 +104,27 @@ try {
                 exit;
             }
         }
+
+        if ($isForm) {
+            // Une navigation depuis un document intermédiaire permet de garder
+            // form-action 'self' quand le fournisseur est sur une autre origine.
+            $nonce = OidcSessionState::prepareLogin(
+                $key,
+                $next,
+                ($_POST['remember_login'] ?? null) === '1' && Session::isHttps(),
+            );
+            $url = htmlspecialchars(Url::to('auth/login') . '?begin=' . $nonce, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $label = htmlspecialchars((string) ($providers[$key]['label'] ?? ucfirst($key)), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            header('Content-Type: text/html; charset=utf-8');
+            header('Cache-Control: no-store');
+            header('Referrer-Policy: no-referrer');
+            echo '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=' . $url
+                . '"><title>' . $label . '</title><a href="' . $url . '">' . $label . '</a>';
+            exit;
+        }
+
         $_SESSION['auth_oidc_provider'] = $key;
+        $_SESSION['auth_next'] = $next;
 
         // Nouvelle demande d'autorisation : oublier le code_verifier PKCE d'un flux
         // antérieur, que la lib ne nettoie jamais. Sans cela il est envoyé au
@@ -100,11 +136,17 @@ try {
         // fournisseur. L'id lié provient de la session authentifiée — jamais du
         // client — et la liaison ne se conclut qu'avec une preuve OIDC complète.
         // On repart d'un état propre à chaque initiation (pas de flag résiduel).
-        if (($_GET['link'] ?? '') === '1' && AuthSession::userId() !== null) {
-            $_SESSION['auth_link_user_id'] = AuthSession::userId();
+        if (!$hasPendingLogin && ($_GET['link'] ?? '') === '1') {
+            $linkUserId = AuthGuard::sessionUserId($config);
+            if ($linkUserId === null) {
+                header('Location: ' . Url::to('account') . '?link_error=aborted', true, 302);
+                exit;
+            }
+            $_SESSION['auth_link_user_id'] = $linkUserId;
         } else {
             unset($_SESSION['auth_link_user_id']);
         }
+        OidcSessionState::setRememberLogin(($pending['remember'] ?? false) && Session::isHttps());
     }
     $providerConfig = $providers[$key];
 
@@ -153,6 +195,9 @@ try {
         }
     }
 
+    // Un ancien callback peut arriver pendant un autre flux. Le retour vérifié
+    // est seul à consommer le choix conservé en session.
+    $remember = $isCallback && OidcSessionState::takeRememberLogin();
     $issuer = (string) ($providerConfig['issuer'] ?? '');
 
     if (!is_array($config['database'] ?? null)) {
@@ -163,7 +208,6 @@ try {
 
     // Mode liaison (#137). La clé de config (google, microsoft…) est la valeur
     // stockée en base — plus fiable que providerLabel() pour un IdP auto-hébergé.
-    $sessionUserId = AuthSession::userId();
     $linkFlag = isset($_SESSION['auth_link_user_id']) && is_int($_SESSION['auth_link_user_id'])
         ? $_SESSION['auth_link_user_id']
         : null;
@@ -173,6 +217,7 @@ try {
     // le retour de l'IdP (ex. déconnexion dans un autre onglet), retomber sur
     // provision() créerait le doublon que la liaison visait justement à éviter.
     if ($linkFlag !== null) {
+        $sessionUserId = AuthGuard::sessionUserId($config);
         unset($_SESSION['auth_link_user_id'], $_SESSION['auth_oidc_provider'], $_SESSION['auth_next']);
         $account = WebAccessGuard::appRootPath() . '/account';
 
@@ -207,7 +252,7 @@ try {
         exit;
     }
 
-    AuthSession::login($user->id);
+    AuthSession::login($user->id, RememberedLogin::replace($pdo, $user->id, $remember));
     unset($_SESSION['auth_next'], $_SESSION['auth_oidc_provider']);
 
     header('Location: ' . $next, true, 302);
@@ -231,7 +276,7 @@ try {
         $reference,
         $e,
         isset($key) && is_string($key) ? $key : '',
-        isset($isCallback) && $isCallback === true,
+        $isCallback,
     ));
 
     $i18n = $config['i18n'] ?? [];

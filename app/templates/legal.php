@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * Pages légales publiques (#185) : confidentialité, conditions d'utilisation,
  * cookies et mentions légales. Les quatre partagent ce template, assemblé par
@@ -162,6 +164,7 @@ $outbound = fn (string $url, string $labelKey): string =>
     <?= $paras(['legal.cookies.essential_body']) ?>
     <?= $items([
         'legal.cookies.essential_session',
+        'legal.cookies.essential_remember_login',
         'legal.cookies.essential_csrf',
         'legal.cookies.essential_prefs',
     ]) ?>

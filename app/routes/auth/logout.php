@@ -8,8 +8,11 @@ declare(strict_types=1);
  */
 
 use App\Http\SecurityHeaders;
+use App\Http\ServerError;
+use App\Security\AuthGuard;
 use App\Security\AuthSession;
 use App\Security\Csrf;
+use App\Security\RememberedLogin;
 use App\Security\WebAccessGuard;
 
 $config = require __DIR__ . '/../../bootstrap.php';
@@ -31,6 +34,14 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Csrf::validate($_POST[Csrf::FIELD] 
     exit;
 }
 
+if (AuthGuard::isOidcEnabled($config)) {
+    try {
+        RememberedLogin::revoke($config);
+    } catch (\Throwable $e) {
+        ServerError::sendUnavailable($e, 'auth/remembered-login/revoke');
+        exit;
+    }
+}
 AuthSession::logout();
 // Mode Basic Auth (form-based, sans OIDC) : la déconnexion doit aussi retirer le
 // jeton de session `web_auth`, sinon AuthGuard::protect maintiendrait la session.

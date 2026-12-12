@@ -73,4 +73,45 @@ final class OidcSessionStateTest extends TestCase
     {
         self::assertSame('openid_connect_code_verifier', OidcSessionState::CODE_VERIFIER_KEY);
     }
+
+    public function testRememberLoginIsCarriedToOneCallback(): void
+    {
+        OidcSessionState::setRememberLogin(true);
+
+        self::assertTrue(OidcSessionState::takeRememberLogin());
+        self::assertFalse(OidcSessionState::takeRememberLogin());
+    }
+
+    public function testNewFlowCanReplaceThePreviousOptIn(): void
+    {
+        OidcSessionState::setRememberLogin(true);
+        OidcSessionState::setRememberLogin(false);
+
+        self::assertFalse(OidcSessionState::takeRememberLogin());
+    }
+
+    public function testOnlyMatchingNavigationCanConsumePendingLogin(): void
+    {
+        $nonce = OidcSessionState::prepareLogin('github', '/account', true);
+
+        self::assertNull(OidcSessionState::takePendingLogin('wrong'));
+        self::assertSame(
+            ['provider' => 'github', 'next' => '/account', 'remember' => true],
+            OidcSessionState::takePendingLogin($nonce),
+        );
+        self::assertNull(OidcSessionState::takePendingLogin($nonce));
+    }
+
+    public function testLogoutDiscardsPendingNavigationAndCallbackContext(): void
+    {
+        $nonce = OidcSessionState::prepareLogin('github', '/account', true);
+        OidcSessionState::setRememberLogin(true);
+        $_SESSION['auth_oidc_provider'] = 'github';
+
+        OidcSessionState::forgetLogin();
+
+        self::assertNull(OidcSessionState::takePendingLogin($nonce));
+        self::assertFalse(OidcSessionState::takeRememberLogin());
+        self::assertArrayNotHasKey('auth_oidc_provider', $_SESSION);
+    }
 }

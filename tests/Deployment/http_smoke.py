@@ -7,11 +7,12 @@ import hmac
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -55,6 +56,18 @@ assert target.netloc=="github.com",headers
 assert parse_qs(target.query)["redirect_uri"]==["https://energy-cost.eu/auth/login"],headers
 cookies=headers.get_all("Set-Cookie") or []
 assert any("secure" in cookie.lower() and "httponly" in cookie.lower() for cookie in cookies),cookies
+headers,login=request("/login",200)
+assert "form-action 'self'" in headers["Content-Security-Policy"],headers
+session=next(cookie.split(";",1)[0] for cookie in headers.get_all("Set-Cookie") if cookie.startswith("PHPSESSID="))
+csrf=re.search(rb'name="_csrf" value="([a-f0-9]+)"',login).group(1).decode()
+fields=urlencode({"_csrf":csrf,"provider":"github","remember_login":"1"}).encode()
+headers,handoff=request("/auth/login",200,body=fields,headers={"Cookie":session,"Content-Type":"application/x-www-form-urlencoded"})
+assert "Location" not in headers,headers
+begin=re.search(rb'<meta http-equiv="refresh" content="0;url=(/auth/login\?begin=[a-f0-9]+)">',handoff).group(1).decode()
+headers,_=request(begin,302,headers={"Cookie":session})
+assert urlsplit(headers["Location"]).netloc=="github.com",headers
+headers,_=request(begin,302,headers={"Cookie":session})
+assert headers["Location"]=="/login",headers
 secret=os.environ["EC_TEST_STRIPE_SECRET"].encode()
 now=int(time.time())
 body=json.dumps({"id":"evt_container_smoke","created":now,"type":"ignored.test.event","livemode":False,

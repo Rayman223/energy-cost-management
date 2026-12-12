@@ -1,11 +1,14 @@
 <?php
+
+declare(strict_types=1);
+
 /**
  * Template page de connexion OpenID Connect : un bouton « Se connecter avec
- * <fournisseur> » par IdP activé, chacun pointant sur /auth/login?provider=…
- * (laquelle redirige vers l'IdP). Aucun mot de passe saisi ici.
+ * <fournisseur> » par IdP activé pour lancer la connexion via /auth/login.
  *
  * @var string                                          $next      Cible interne post-connexion (déjà validée).
- * @var list<array{key: string, label: string, href: string}> $providers Fournisseurs activés (clé, libellé, URL).
+ * @var list<array{key: string, label: string}> $providers Fournisseurs activés.
+ * @var bool                                            $showRemember Option disponible en HTTPS.
  * @var list<string>                                    $available Locales proposées dans le sélecteur de langue.
  */
 ?>
@@ -27,12 +30,22 @@
       <?php if (count($providers) > 1): ?>
         <p class="login-choose"><?= $this->te('auth.choose_provider') ?></p>
       <?php endif; ?>
-      <?php foreach ($providers as $p): ?>
-        <a class="btn-provider" href="<?= $this->e($p['href']) ?>">
-          <?= $this->partial('oidc-provider-icon', ['key' => $p['key']]) ?>
-          <span><?= $this->te('auth.signin_with', ['provider' => $p['label']]) ?></span>
-        </a>
-      <?php endforeach; ?>
+      <form method="post" action="<?= $this->e($this->url('auth/login')) ?>">
+        <?= \App\Security\Csrf::field() ?>
+        <input type="hidden" name="next" value="<?= $this->e($next) ?>">
+        <?php if ($showRemember): ?>
+          <label class="login-remember">
+            <input type="checkbox" name="remember_login" value="1" autocomplete="off">
+            <?= $this->te('auth.remember_login') ?>
+          </label>
+        <?php endif; ?>
+        <?php foreach ($providers as $p): ?>
+          <button type="submit" class="btn-provider" name="provider" value="<?= $this->e($p['key']) ?>">
+            <?= $this->partial('oidc-provider-icon', ['key' => $p['key']]) ?>
+            <span><?= $this->te('auth.signin_with', ['provider' => $p['label']]) ?></span>
+          </button>
+        <?php endforeach; ?>
+      </form>
     <?php endif; ?>
 
     <p class="login-legal">

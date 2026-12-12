@@ -9,7 +9,6 @@ use App\Infrastructure\Database;
 use App\Repository\SupportRepository;
 use App\Repository\UserRepository;
 use App\Security\AuthGuard;
-use App\Security\AuthSession;
 use App\Security\WebAccessGuard;
 use App\Seo\PageMeta;
 use App\Support\SupportConfig;
@@ -39,7 +38,7 @@ $dbAvailable = true;
 $member = ['badge' => false, 'public' => false];
 $isAdmin = false;
 $loggedIn = false;
-$userId = AuthSession::userId();
+$userId = AuthGuard::browserUserId($config);
 try {
     $pdo = (new Database($config['database']))->pdo();
     $repo = new SupportRepository($pdo);
