@@ -8,6 +8,7 @@ use App\Repository\DynamicPriceRepository;
 use App\Service\DynamicPriceBackfill;
 use App\Service\EntsoePriceClient;
 use App\Service\EntsoePriceParser;
+use App\Service\ScheduledTaskRunner;
 
 /**
  * Récupère les prix day-ahead du marché spot (ENTSO-E) et les stocke en base,
@@ -59,6 +60,15 @@ if ($token === '' || $token === 'change_me') {
     exit(1);
 }
 
+$runner = new ScheduledTaskRunner(dirname(__DIR__, 2));
+$exitIfPaused = static function () use ($runner): void {
+    if ($runner->isPaused()) {
+        echo "[SKIP] Import des prix interrompu avant la prochaine requête ENTSO-E (tâches suspendues).\n";
+        exit(ScheduledTaskRunner::EXIT_SKIPPED);
+    }
+};
+$exitIfPaused();
+
 $database = new Database($config['database']);
 $pdo      = $database->pdo();
 
@@ -90,13 +100,15 @@ $http = new HttpClient();
 $parser = new EntsoePriceParser();
 $hadError = false;
 foreach ($zones as $zone) {
+    $exitIfPaused();
     $client = new EntsoePriceClient(
         get:           $http->get(...),
         parser:        $parser,
         apiUrl:        (string) ($dynCfg['api_url'] ?? 'https://web-api.tp.entsoe.eu/api'),
         securityToken: $token,
         biddingZone:   $zone,
-        waitBeforeRetry: static function (int $attempt, int $delay, int $status, int $errno) use ($zone): void {
+        waitBeforeRetry: static function (int $attempt, int $delay, int $status, int $errno) use ($zone, $exitIfPaused): void {
+            $exitIfPaused();
             echo sprintf(
                 "[RETRY] %s : ENTSO-E HTTP %d, cURL %d. Tentative %d dans %d s.\n",
                 $zone,
@@ -106,6 +118,7 @@ foreach ($zones as $zone) {
                 $delay,
             );
             sleep($delay);
+            $exitIfPaused();
         },
         timeout:       (int) ($dynCfg['timeout'] ?? 30),
     );

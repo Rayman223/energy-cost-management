@@ -3,7 +3,7 @@
   "announcements": {
     "en": {
       "title": "Version 1.3.19",
-      "content": "**Dynamic prices**\n- Scheduled imports and manual backfills retry temporary ENTSO-E failures up to twice. This covers HTTP 599 and the upstream connection timeout sometimes returned as HTTP 400. A scheduled import that recovers during these attempts completes without a failure alert.\n\n**Maintenance**\n- The private task log records retry intervals and HTTP and cURL codes. The ENTSO-E troubleshooting guide explains when the task retries and when operators can expect an alert.\n- Regression tests cover recovery, retry exhaustion, and errors that should fail immediately."
+      "content": "**Dynamic prices**\n- Scheduled imports and manual backfills retry temporary ENTSO-E failures up to twice, including truncated transfers, HTTP 599, and the upstream connection timeout sometimes returned as HTTP 400. A scheduled import that recovers during these attempts completes without a failure alert.\n- When the scheduler is paused during an import, the task stops before the next request and preserves the existing alert state so maintenance can proceed.\n\n**Maintenance**\n- The private task log records retry intervals and HTTP and cURL codes. The ENTSO-E troubleshooting guide explains when the task retries and when operators can expect an alert.\n- Regression tests cover recovery, retry exhaustion, errors that should fail immediately, and a pause during a scheduled import."
     }
   }
 }

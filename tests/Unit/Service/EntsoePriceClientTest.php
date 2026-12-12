@@ -82,6 +82,7 @@ final class EntsoePriceClientTest extends TestCase
         yield 'cURL timeout' => [0, CURLE_OPERATION_TIMEDOUT];
         yield 'cURL connection failure' => [0, CURLE_COULDNT_CONNECT];
         yield 'cURL interrupted successful response' => [200, CURLE_RECV_ERROR];
+        yield 'cURL truncated successful response' => [200, CURLE_PARTIAL_FILE];
     }
 
     public function testStopsAfterThreeAttemptsAndReportsTheLastError(): void

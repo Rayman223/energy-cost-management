@@ -327,6 +327,59 @@ class OperatorTest(unittest.TestCase):
 
 
 class TaskProcessTest(unittest.TestCase):
+    def test_dynamic_prices_stop_during_maintenance_without_queuing_a_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in ("var/scheduler", "var/tmp", "var/notifications", "logs", "app/scripts", "vendor"):
+                (root / name).mkdir(parents=True)
+            script = Path("app/scripts/cron_dynamic_prices.php")
+            (root / script).write_bytes((REPO / script).read_bytes())
+            (root / "app/bootstrap.php").write_text(
+                "<?php return ['database' => [], 'dynamic_prices' => ['enabled' => true, 'security_token' => 'test']];"
+            )
+            (root / "vendor/autoload.php").write_text(r"""<?php
+namespace App\Infrastructure;
+require getenv('TASK_TEST_AUTOLOAD');
+
+final class Database
+{
+    public function __construct(array $config) {}
+
+    public function pdo(): object
+    {
+        return new class {
+            public function query(string $sql): false { return false; }
+        };
+    }
+}
+
+final class HttpClient
+{
+    public function get(string $url, int $timeout): array
+    {
+        $state = __DIR__ . '/../var';
+        file_put_contents($state . '/requests', "GET\n", FILE_APPEND);
+        touch($state . '/maintenance');
+        return ['ok' => false, 'status' => 599];
+    }
+}
+""")
+            code = (
+                "require getenv('TASK_TEST_AUTOLOAD'); "
+                "exit((new App\\Service\\ScheduledTaskRunner($argv[1]))->run('dynamic-prices'));"
+            )
+            result = subprocess.run(
+                ["php", "-r", code, str(root)],
+                env={**os.environ, "TASK_TEST_AUTOLOAD": str(REPO / "vendor/autoload.php")},
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            self.assertEqual(result.returncode, 75, result.stderr)
+            self.assertEqual((root / "var/requests").read_text().splitlines(), ["GET"])
+            self.assertFalse((root / "var/notifications/dynamic-prices.json").exists())
+            self.assertIn("exit=75\n[SKIP]", (root / "logs/dynamic-prices.log").read_text())
+
     def test_backfill_shares_price_lock_and_preserves_scheduled_alert(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

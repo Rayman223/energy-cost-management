@@ -90,6 +90,7 @@ final class EntsoePriceClient
             $status === 0 || ($status >= 200 && $status < 300) => in_array($errno, [
                 CURLE_COULDNT_RESOLVE_HOST,
                 CURLE_COULDNT_CONNECT,
+                CURLE_PARTIAL_FILE,
                 CURLE_OPERATION_TIMEDOUT,
                 CURLE_GOT_NOTHING,
                 CURLE_SEND_ERROR,
