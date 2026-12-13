@@ -3,7 +3,7 @@
   "announcements": {
     "en": {
       "title": "Version 1.3.22",
-      "content": "**Maintenance**\n- Complete the technical audit record with links to the fixes, tests and measurements that support each finding. Track outstanding work in dedicated issues for statistics privacy, account isolation and web protections, financial reference cases, SQL and browser measurements, and deployment and recovery checks."
+      "content": "**Maintenance**\n- Complete the technical audit record with links to the fixes, tests and measurements that support each finding. Track outstanding work in dedicated issues for statistics privacy, account isolation and web protections, financial reference cases, SQL and browser measurements, and deployment and recovery checks. Specify the browser checks for the content security policy with ads enabled and the audit of the deployed Docker image."
     }
   }
 }
