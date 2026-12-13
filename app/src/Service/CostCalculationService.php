@@ -312,7 +312,7 @@ final class CostCalculationService
             );
         }
 
-        $response = self::withGap($this->buildElectricityResponse($deltas, $coverage->segments, $days), $coverage);
+        $response = self::withTariffMetadata($this->buildElectricityResponse($deltas, $coverage->segments, $days), $coverage);
 
         // Les bornes de relevés sont clampées sur le relevé le plus proche : un flux
         // arrêté en mars donne un coût qui s'arrête en mars, sans que le montant le
@@ -377,7 +377,7 @@ final class CostCalculationService
         $deltaM3 = max(0.0, (float) $pair['to']['counter_m3'] - (float) $pair['from']['counter_m3']);
         $gas     = $this->buildGasCost($segments, $deltaM3, $days, $from);
 
-        return self::withGap([
+        return self::withTariffMetadata([
             'available'       => true,
             'period_from'     => $pair['from']['reading_at'],
             'period_to'       => $pair['to']['reading_at'],
@@ -474,7 +474,7 @@ final class CostCalculationService
             $interp->endTs,
         );
 
-        return self::withGap([
+        return self::withTariffMetadata([
             'available'       => true,
             // Fenêtre calendaire effective (bornes interpolées à minuit).
             'period_from'     => $interp->monthStart,
@@ -715,7 +715,7 @@ final class CostCalculationService
         // Sans grille eau, la réponse reste `available` avec le volume seul
         // (rétrocompat) : `tariff_gap` est alors le seul signal disant pourquoi il
         // n'y a pas de montant.
-        return self::withGap($result, $coverage);
+        return self::withTariffMetadata($result, $coverage);
     }
 
     // ── Helpers privés ─────────────────────────────────────────────────────────
@@ -830,18 +830,22 @@ final class CostCalculationService
     }
 
     /**
-     * Ajoute à une réponse le diagnostic de couverture tarifaire, ou la laisse
-     * intacte quand la période est entièrement couverte : la clé `tariff_gap` ne
-     * paraît que lorsqu'il y a quelque chose à signaler (#6).
+     * Signale les trous de couverture et les devises incompatibles. Les clés
+     * n'apparaissent que lorsqu'un de ces diagnostics s'applique.
      *
      * @param  array<string, mixed> $response
      * @return array<string, mixed>
      */
-    private static function withGap(array $response, TariffCoverage $coverage): array
+    private static function withTariffMetadata(array $response, TariffCoverage $coverage): array
     {
         $gap = $coverage->toGapArray();
         if ($gap !== null) {
             $response['tariff_gap'] = $gap;
+        }
+
+        $currencies = array_map(static fn (TariffSegment $segment): string => $segment->grid->currency, $coverage->segments);
+        if (count(array_unique($currencies)) > 1) {
+            $response['mixed_currencies'] = true;
         }
 
         return $response;
@@ -1197,11 +1201,12 @@ final class CostCalculationService
         $meta = [];
         foreach ($segments as $i => $segment) {
             $meta[] = [
-                'name'  => $segment->grid->name,
-                'from'  => $segment->from->format('Y-m-d'),
-                'to'    => $segment->to->format('Y-m-d'),
-                'days'  => $segment->days,
-                'total' => (float) ($breakdowns[$i]['total'] ?? 0.0),
+                'name'     => $segment->grid->name,
+                'from'     => $segment->from->format('Y-m-d'),
+                'to'       => $segment->to->format('Y-m-d'),
+                'days'     => $segment->days,
+                'currency' => $segment->grid->currency,
+                'total'    => (float) ($breakdowns[$i]['total'] ?? 0.0),
             ];
         }
 
@@ -1237,7 +1242,7 @@ final class CostCalculationService
      */
     private function buildMonthlyElectricityResponse(array $deltas, TariffCoverage $coverage, int $days): array
     {
-        $response = self::withGap($this->buildElectricityResponse($deltas, $coverage->segments, $days), $coverage);
+        $response = self::withTariffMetadata($this->buildElectricityResponse($deltas, $coverage->segments, $days), $coverage);
         /** @var array{lines: list<array{kind: string}>, register_costs: array{import_t1: float, import_t2: float, other: float}} $cost */
         $cost = $response['cost'];
         $offPeakKinds = [ComponentKind::EnergyT2->value, ComponentKind::PerKwhT2->value];

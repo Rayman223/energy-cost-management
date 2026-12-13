@@ -14,6 +14,11 @@ declare(strict_types=1);
  */
 $today = date('Y-m-d');
 $now = date('H:i');
+$energyLabels = [
+    'electricity' => $this->t('meters.energy.electricity'),
+    'gas' => $this->t('meters.energy.gas'),
+    'water' => $this->t('meters.energy.water'),
+];
 
 // Jour courant DANS LE FUSEAU DU FOYER, pour décider ce qui est déjà fermé (#55).
 // La date de fermeture est une date, pas un instant : à 20 h le 14 à Montréal il
@@ -114,11 +119,11 @@ $meterSelect = function (string $prefix, string $energyType) use ($metersByEnerg
     'title' => $this->t('meter.title') . ' — ' . \App\Support\AppName::NAME,
     // batteries.css : uniquement pour `.bat-row-hidden`, qui masque le sélecteur
     // de batterie quand le parc n'en compte qu'une (#26).
-    'css'   => ['assets/css/app-header.css', 'assets/css/lang-switcher.css', 'assets/css/dashboard.css', 'assets/css/confirm.css', 'assets/css/batteries.css'],
+    'css'   => ['assets/css/app-header.css', 'assets/css/lang-switcher.css', 'assets/css/dashboard.css', 'assets/css/confirm.css', 'assets/css/batteries.css', 'assets/css/meter-readings.css'],
     'adsenseClient' => $adsenseClient ?? null,
 ]) ?>
 </head>
-<body>
+<body class="readings-page">
 <div class="wrap">
   <?= $this->partial('_header', [
       'subtitle'    => $this->t('meter.subtitle'),
@@ -130,150 +135,209 @@ $meterSelect = function (string $prefix, string $energyType) use ($metersByEnerg
       'timezone'    => $clockTimezone ?? null,
   ]) ?>
 
+<main class="readings">
+  <h1 id="readings-title"><?= $this->te('meter.title') ?></h1>
   <?php if ($dbError): ?>
   <div class="error-banner"><strong>⚠ <?= $this->te('dash.db_offline') ?></strong><?= $this->e($dbError) ?></div>
   <?php endif; ?>
 
-  <div class="section-header">
-    <span class="section-title"><?= $this->te('meter.electricity_title') ?></span>
-    <span class="section-line"></span>
-    <button type="button" class="btn btn-red btn-sm" id="electricity-delete-all"><?= $this->te('meter.delete_all') ?></button>
-  </div>
-  <div class="gas-form">
-    <?= $meterSelect('electricity', 'electricity') ?>
-    <div class="cards cards-2">
-      <div class="form-row">
-        <label class="form-label" for="electricity-date"><?= $this->te('meter.reading_date') ?></label>
-        <input id="electricity-date" type="date" class="form-input" value="<?= $this->e($today) ?>">
-      </div>
-      <div class="form-row">
-        <label class="form-label" for="electricity-time"><?= $this->te('meter.reading_time') ?></label>
-        <input id="electricity-time" type="time" class="form-input" value="<?= $this->e($now) ?>">
-      </div>
-    </div>
-    <div class="cards cards-5">
-      <?php foreach ([
-        'import_t1' => 'meter.import_t1',
-        'import_t2' => 'meter.import_t2',
-        'export_t1' => 'meter.export_t1',
-        'export_t2' => 'meter.export_t2',
-        'production' => 'meter.production',
-      ] as $key => $label): ?>
-      <div class="form-row">
-        <label class="form-label" for="electricity-<?= $this->e($key) ?>"><?= $this->te($label) ?></label>
-        <input id="electricity-<?= $this->e($key) ?>" type="number" step="0.001" min="0" class="form-input" placeholder="kWh">
-      </div>
-      <?php endforeach; ?>
-    </div>
-    <div class="form-feedback" id="electricity-closure-state" hidden></div>
-    <button class="btn btn-amber" id="electricity-btn"><?= $this->te('common.save') ?></button>
-    <div class="form-feedback" id="electricity-feedback"></div>
+  <div class="readings-tabs" data-readings-tabs aria-labelledby="readings-title" hidden>
+    <?php foreach ($energyLabels as $energy => $label): ?>
+    <button type="button" id="readings-tab-<?= $this->e($energy) ?>" aria-controls="readings-<?= $this->e($energy) ?>">
+      <?= $this->partial('energy-tab-icon', ['energy' => $energy]) ?>
+      <span><?= $this->e($label) ?></span>
+    </button>
+    <?php endforeach; ?>
   </div>
 
-  <div class="gas-history gas-history-wide">
-    <table>
-      <thead><tr>
-        <th><?= $this->te('meter.date_time') ?></th>
-        <th><?= $this->te('meter.import_t1') ?> (kWh)</th>
-        <th><?= $this->te('meter.import_t2') ?> (kWh)</th>
-        <th><?= $this->te('meter.export_t1') ?> (kWh)</th>
-        <th><?= $this->te('meter.export_t2') ?> (kWh)</th>
-        <th><?= $this->te('meter.production') ?> (kWh)</th>
-        <th aria-label="<?= $this->e($this->t('meter.actions')) ?>"></th>
-      </tr></thead>
-      <tbody id="electricity-tbody"><tr><td colspan="7" class="td-empty">…</td></tr></tbody>
-    </table>
-    <div class="form-feedback" id="electricity-del-feedback"></div>
-  </div>
-  <?= $this->partial('_pager', ['id' => 'electricity-pager']) ?>
-
-  <div class="section-header"><span class="section-title"><?= $this->te('dash.gas') ?></span><span class="section-line"></span><button type="button" class="btn btn-red btn-sm" id="gas-delete-all"><?= $this->te('meter.delete_all') ?></button></div>
-  <div class="gas-grid">
+  <section class="readings-panel" id="readings-electricity" aria-labelledby="readings-electricity-title">
+    <h2 id="readings-electricity-title"><?= $this->e($energyLabels['electricity']) ?></h2>
     <div class="gas-form">
-      <?= $meterSelect('gas', 'gas') ?>
-      <?php // Toujours dans le DOM, masqué quand le compteur visé n'a aucun relevé :
-            // c'est meter-readings.js qui le réécrit à chaque rechargement d'historique,
-            // et un encart absent ne pourrait pas être rempli en changeant de compteur (#55). ?>
-      <div class="card-sub" id="gas-latest"<?= $gasLatest ? '' : ' hidden' ?>><?= $this->te('meter.latest') ?> : <strong id="gas-latest-value"><?= $gasLatest ? $this->e($this->num((float) $gasLatest['counter_m3'], 3)) : '' ?> m³</strong></div>
-      <div class="cards cards-2"><div class="form-row"><label class="form-label" for="gas-date"><?= $this->te('meter.reading_date') ?></label><input id="gas-date" type="date" class="form-input" value="<?= $this->e($today) ?>"></div><div class="form-row"><label class="form-label" for="gas-time"><?= $this->te('meter.reading_time') ?></label><input id="gas-time" type="time" class="form-input" value="<?= $this->e($now) ?>"></div></div>
-      <div class="form-row"><label class="form-label" for="gas-value"><?= $this->te('meter.counter_m3') ?></label><input id="gas-value" type="number" step="0.001" min="0" class="form-input" placeholder="8523.456"></div>
-      <div class="form-feedback" id="gas-closure-state" hidden></div>
-      <button class="btn btn-amber" id="gas-btn"><?= $this->te('common.save') ?></button><div class="form-feedback" id="gas-feedback"></div>
-    </div>
-    <div>
-      <div class="gas-history"><table><thead><tr><th><?= $this->te('meter.date_time') ?></th><th><?= $this->te('meter.index_m3') ?></th><th>Delta</th><th aria-label="<?= $this->e($this->t('meter.actions')) ?>"></th></tr></thead><tbody id="gas-tbody"><tr><td colspan="4" class="td-empty">…</td></tr></tbody></table><div class="form-feedback" id="gas-del-feedback"></div></div>
-      <?= $this->partial('_pager', ['id' => 'gas-pager']) ?>
-    </div>
-  </div>
-
-  <div class="section-header"><span class="section-title"><?= $this->te('dash.water') ?></span><span class="section-line"></span><button type="button" class="btn btn-red btn-sm" id="water-delete-all"><?= $this->te('meter.delete_all') ?></button></div>
-  <div class="gas-grid">
-    <div class="gas-form">
-      <?= $meterSelect('water', 'water') ?>
-      <div class="card-sub" id="water-latest"<?= $waterLatest ? '' : ' hidden' ?>><?= $this->te('meter.latest') ?> : <strong id="water-latest-value"><?= $waterLatest ? $this->e($this->num((float) $waterLatest['counter_m3'], 3)) : '' ?> m³</strong></div>
-      <div class="cards cards-2"><div class="form-row"><label class="form-label" for="water-date"><?= $this->te('meter.reading_date') ?></label><input id="water-date" type="date" class="form-input" value="<?= $this->e($today) ?>"></div><div class="form-row"><label class="form-label" for="water-time"><?= $this->te('meter.reading_time') ?></label><input id="water-time" type="time" class="form-input" value="<?= $this->e($now) ?>"></div></div>
-      <div class="form-row"><label class="form-label" for="water-value"><?= $this->te('meter.counter_m3') ?></label><input id="water-value" type="number" step="0.001" min="0" class="form-input" placeholder="1234.567"></div>
-      <div class="form-feedback" id="water-closure-state" hidden></div>
-      <button class="btn btn-amber" id="water-btn"><?= $this->te('common.save') ?></button><div class="form-feedback" id="water-feedback"></div>
-    </div>
-    <div>
-      <div class="gas-history"><table><thead><tr><th><?= $this->te('meter.date_time') ?></th><th><?= $this->te('meter.index_m3') ?></th><th>Delta</th><th aria-label="<?= $this->e($this->t('meter.actions')) ?>"></th></tr></thead><tbody id="water-tbody"><tr><td colspan="4" class="td-empty">…</td></tr></tbody></table><div class="form-feedback" id="water-del-feedback"></div></div>
-      <?= $this->partial('_pager', ['id' => 'water-pager']) ?>
-    </div>
-  </div>
-
-  <?php // Batteries (#26) : section affichée seulement si le compte en a déclaré
-        // au moins une — sans matériel, il n'y a pas d'index à rattacher, et un
-        // formulaire orphelin n'apprendrait rien. Le lien renvoie vers /batteries.
-        if (($batteries ?? []) !== []): ?>
-  <div class="section-header"><span class="section-title"><?= $this->te('battery.title') ?></span><span class="section-line"></span><button type="button" class="btn btn-red btn-sm" id="battery-delete-all"><?= $this->te('meter.delete_all') ?></button></div>
-  <div class="gas-grid">
-    <div class="gas-form">
-      <?php // Sélecteur masqué s'il n'y a qu'une batterie : le choix serait vide de
-            // sens, mais le champ reste dans le DOM — le JS y lit toujours la cible.
-            //
-            // Une batterie HORS SERVICE reste listée et sélectionnable, suffixée de
-            // sa date de fin de service — mêmes attributs, même raison que les
-            // compteurs fermés (cf. $meterSelect) : `decommissioned_on` est une
-            // borne EXCLUE, un relevé antérieur reste légitime, et c'est le serveur
-            // qui tranche, sur `reading_at`. Sans ces attributs, un relevé daté de
-            // la fin de service partait pour revenir en 422 — message anglais brut
-            // du repository, affiché tel quel dans #battery-feedback (#68). ?>
-      <div class="form-row<?= count($batteries) > 1 ? '' : ' bat-row-hidden' ?>">
-        <label class="form-label" for="battery-target"><?= $this->te('battery.col_battery') ?></label>
-        <select id="battery-target" class="form-input"><?php
-          foreach ($batteries as $battery):
-              $outOfService = $battery->isDecommissionedOn($closureToday);
-              $label        = $this->e($battery->label());
-              if ($outOfService && $battery->decommissionedOn !== null) {
-                  $label .= ' — ' . $this->te('battery.out_of_service_on', ['date' => $battery->decommissionedOn->format('Y-m-d')]);
-              }
-
-              // `data-closed` DÈS QUE la date existe, même à venir : une fin de
-              // service PROGRAMMÉE refuse déjà les relevés datés d'après elle.
-              // `data-closed-now` dit à part si elle a pris effet.
-              echo '<option value="' . $this->e((string) $battery->id) . '"'
-                  . ($battery->decommissionedOn !== null ? ' data-closed="' . $this->e($battery->decommissionedOn->format('Y-m-d')) . '"' : '')
-                  . ($outOfService ? ' data-closed-now="1"' : '')
-                  . '>' . $label . '</option>';
-          endforeach;
-        ?></select>
-      </div>
-      <div class="cards cards-2"><div class="form-row"><label class="form-label" for="battery-date"><?= $this->te('meter.reading_date') ?></label><input id="battery-date" type="date" class="form-input" value="<?= $this->e($today) ?>"></div><div class="form-row"><label class="form-label" for="battery-time"><?= $this->te('meter.reading_time') ?></label><input id="battery-time" type="time" class="form-input" value="<?= $this->e($now) ?>"></div></div>
+      <h3><?= $this->te('meter.new_reading') ?></h3>
+      <?= $meterSelect('electricity', 'electricity') ?>
       <div class="cards cards-2">
-        <div class="form-row"><label class="form-label" for="battery-charge"><?= $this->te('meter.battery_charge') ?></label><input id="battery-charge" type="number" step="0.001" min="0" class="form-input" placeholder="kWh"></div>
-        <div class="form-row"><label class="form-label" for="battery-discharge"><?= $this->te('meter.battery_discharge') ?></label><input id="battery-discharge" type="number" step="0.001" min="0" class="form-input" placeholder="kWh"></div>
+        <div class="form-row">
+          <label class="form-label" for="electricity-date"><?= $this->te('meter.reading_date') ?></label>
+          <input id="electricity-date" type="date" class="form-input" value="<?= $this->e($today) ?>">
+        </div>
+        <div class="form-row">
+          <label class="form-label" for="electricity-time"><?= $this->te('meter.reading_time') ?></label>
+          <input id="electricity-time" type="time" class="form-input" value="<?= $this->e($now) ?>">
+        </div>
       </div>
-      <p class="card-sub"><?= $this->te('meter.battery_hint') ?></p>
-      <div class="form-feedback" id="battery-closure-state" hidden></div>
-      <button class="btn btn-amber" id="battery-btn"><?= $this->te('common.save') ?></button><div class="form-feedback" id="battery-feedback"></div>
+      <div class="cards cards-5">
+        <?php foreach ([
+          'import_t1' => 'meter.import_t1',
+          'import_t2' => 'meter.import_t2',
+          'export_t1' => 'meter.export_t1',
+          'export_t2' => 'meter.export_t2',
+          'production' => 'meter.production',
+        ] as $key => $label): ?>
+        <div class="form-row">
+          <label class="form-label" for="electricity-<?= $this->e($key) ?>"><?= $this->te($label) ?></label>
+          <input id="electricity-<?= $this->e($key) ?>" type="number" step="0.001" min="0" class="form-input" placeholder="kWh">
+        </div>
+        <?php endforeach; ?>
+      </div>
+      <div class="form-feedback" id="electricity-closure-state" hidden></div>
+      <button type="button" class="btn btn-amber" id="electricity-btn"><?= $this->te('common.save') ?></button>
+      <div class="form-feedback" id="electricity-feedback" role="status"></div>
     </div>
-    <div>
-      <div class="gas-history"><table><thead><tr><th><?= $this->te('meter.date_time') ?></th><th><?= $this->te('meter.battery_charge') ?></th><th><?= $this->te('meter.battery_discharge') ?></th><th aria-label="<?= $this->e($this->t('meter.actions')) ?>"></th></tr></thead><tbody id="battery-tbody"><tr><td colspan="4" class="td-empty">…</td></tr></tbody></table><div class="form-feedback" id="battery-del-feedback"></div></div>
-      <?= $this->partial('_pager', ['id' => 'battery-pager']) ?>
+
+    <div class="readings-history">
+      <div class="readings-history-header">
+        <h3 id="readings-electricity-history"><?= $this->te('meter.history') ?></h3>
+        <button type="button" class="btn btn-red btn-sm" id="electricity-delete-all"><?= $this->te('meter.delete_all') ?></button>
+      </div>
+      <div class="gas-history" role="group" aria-labelledby="readings-electricity-title readings-electricity-history" tabindex="0">
+        <table>
+          <thead><tr>
+            <th><?= $this->te('meter.date_time') ?></th>
+            <th><?= $this->te('meter.import_t1') ?> (kWh)</th>
+            <th><?= $this->te('meter.import_t2') ?> (kWh)</th>
+            <th><?= $this->te('meter.export_t1') ?> (kWh)</th>
+            <th><?= $this->te('meter.export_t2') ?> (kWh)</th>
+            <th><?= $this->te('meter.production') ?> (kWh)</th>
+            <th aria-label="<?= $this->e($this->t('meter.actions')) ?>"></th>
+          </tr></thead>
+          <tbody id="electricity-tbody"><tr><td colspan="7" class="td-empty">…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="form-feedback" id="electricity-del-feedback" role="status"></div>
+      <?= $this->partial('_pager', ['id' => 'electricity-pager']) ?>
     </div>
-  </div>
-  <?php endif; ?>
+
+    <?php if (($batteries ?? []) !== []): ?>
+    <section class="readings-battery" aria-labelledby="readings-battery-title">
+      <h3 id="readings-battery-title"><?= $this->te('battery.title') ?></h3>
+      <div class="readings-grid">
+        <div class="gas-form">
+          <h4><?= $this->te('meter.new_reading') ?></h4>
+          <?php // Sélecteur masqué s'il n'y a qu'une batterie : le choix serait vide de
+                // sens, mais le champ reste dans le DOM — le JS y lit toujours la cible.
+                //
+                // Une batterie HORS SERVICE reste listée et sélectionnable, suffixée de
+                // sa date de fin de service — mêmes attributs, même raison que les
+                // compteurs fermés (cf. $meterSelect) : `decommissioned_on` est une
+                // borne EXCLUE, un relevé antérieur reste légitime, et c'est le serveur
+                // qui tranche, sur `reading_at`. Sans ces attributs, un relevé daté de
+                // la fin de service partait pour revenir en 422 — message anglais brut
+                // du repository, affiché tel quel dans #battery-feedback (#68). ?>
+          <div class="form-row<?= count($batteries) > 1 ? '' : ' bat-row-hidden' ?>">
+            <label class="form-label" for="battery-target"><?= $this->te('battery.col_battery') ?></label>
+            <select id="battery-target" class="form-input"><?php
+              foreach ($batteries as $battery):
+                  $outOfService = $battery->isDecommissionedOn($closureToday);
+                  $label        = $this->e($battery->label());
+                  if ($outOfService && $battery->decommissionedOn !== null) {
+                      $label .= ' — ' . $this->te('battery.out_of_service_on', ['date' => $battery->decommissionedOn->format('Y-m-d')]);
+                  }
+
+                  // `data-closed` DÈS QUE la date existe, même à venir : une fin de
+                  // service PROGRAMMÉE refuse déjà les relevés datés d'après elle.
+                  // `data-closed-now` dit à part si elle a pris effet.
+                  echo '<option value="' . $this->e((string) $battery->id) . '"'
+                      . ($battery->decommissionedOn !== null ? ' data-closed="' . $this->e($battery->decommissionedOn->format('Y-m-d')) . '"' : '')
+                      . ($outOfService ? ' data-closed-now="1"' : '')
+                      . '>' . $label . '</option>';
+              endforeach;
+            ?></select>
+          </div>
+          <div class="cards cards-2">
+            <div class="form-row">
+              <label class="form-label" for="battery-date"><?= $this->te('meter.reading_date') ?></label>
+              <input id="battery-date" type="date" class="form-input" value="<?= $this->e($today) ?>">
+            </div>
+            <div class="form-row">
+              <label class="form-label" for="battery-time"><?= $this->te('meter.reading_time') ?></label>
+              <input id="battery-time" type="time" class="form-input" value="<?= $this->e($now) ?>">
+            </div>
+          </div>
+          <div class="cards cards-2">
+            <div class="form-row"><label class="form-label" for="battery-charge"><?= $this->te('meter.battery_charge') ?></label><input id="battery-charge" type="number" step="0.001" min="0" class="form-input" placeholder="kWh"></div>
+            <div class="form-row"><label class="form-label" for="battery-discharge"><?= $this->te('meter.battery_discharge') ?></label><input id="battery-discharge" type="number" step="0.001" min="0" class="form-input" placeholder="kWh"></div>
+          </div>
+          <p class="card-sub"><?= $this->te('meter.battery_hint') ?></p>
+          <div class="form-feedback" id="battery-closure-state" hidden></div>
+          <button type="button" class="btn btn-amber" id="battery-btn"><?= $this->te('common.save') ?></button>
+          <div class="form-feedback" id="battery-feedback" role="status"></div>
+        </div>
+        <div class="readings-history">
+          <div class="readings-history-header">
+            <h4 id="readings-battery-history"><?= $this->te('meter.history') ?></h4>
+            <button type="button" class="btn btn-red btn-sm" id="battery-delete-all"><?= $this->te('meter.delete_all') ?></button>
+          </div>
+          <div class="gas-history" role="group" aria-labelledby="readings-battery-title readings-battery-history" tabindex="0">
+            <table>
+              <thead><tr>
+                <th><?= $this->te('meter.date_time') ?></th>
+                <th><?= $this->te('meter.battery_charge') ?></th>
+                <th><?= $this->te('meter.battery_discharge') ?></th>
+                <th aria-label="<?= $this->te('meter.actions') ?>"></th>
+              </tr></thead>
+              <tbody id="battery-tbody"><tr><td colspan="4" class="td-empty">…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="form-feedback" id="battery-del-feedback" role="status"></div>
+          <?= $this->partial('_pager', ['id' => 'battery-pager']) ?>
+        </div>
+      </div>
+    </section>
+    <?php endif; ?>
+  </section>
+
+  <?php foreach (['gas' => $gasLatest, 'water' => $waterLatest] as $energy => $latest):
+      $id = $this->e($energy); ?>
+  <section class="readings-panel" id="readings-<?= $id ?>" aria-labelledby="readings-<?= $id ?>-title">
+    <h2 id="readings-<?= $id ?>-title"><?= $this->e($energyLabels[$energy]) ?></h2>
+    <div class="readings-grid">
+      <div class="gas-form">
+        <h3><?= $this->te('meter.new_reading') ?></h3>
+        <?= $meterSelect($energy, $energy) ?>
+        <?php // L'historique met à jour le dernier index du compteur sélectionné. ?>
+        <div class="card-sub" id="<?= $id ?>-latest"<?= $latest ? '' : ' hidden' ?>><?= $this->te('meter.latest') ?> : <strong id="<?= $id ?>-latest-value"><?= $latest ? $this->e($this->num((float) $latest['counter_m3'], 3)) : '' ?> m³</strong></div>
+        <div class="cards cards-2">
+          <div class="form-row">
+            <label class="form-label" for="<?= $id ?>-date"><?= $this->te('meter.reading_date') ?></label>
+            <input id="<?= $id ?>-date" type="date" class="form-input" value="<?= $this->e($today) ?>">
+          </div>
+          <div class="form-row">
+            <label class="form-label" for="<?= $id ?>-time"><?= $this->te('meter.reading_time') ?></label>
+            <input id="<?= $id ?>-time" type="time" class="form-input" value="<?= $this->e($now) ?>">
+          </div>
+        </div>
+        <div class="form-row">
+          <label class="form-label" for="<?= $id ?>-value"><?= $this->te('meter.counter_m3') ?></label>
+          <input id="<?= $id ?>-value" type="number" step="0.001" min="0" class="form-input">
+        </div>
+        <div class="form-feedback" id="<?= $id ?>-closure-state" hidden></div>
+        <button type="button" class="btn btn-amber" id="<?= $id ?>-btn"><?= $this->te('common.save') ?></button>
+        <div class="form-feedback" id="<?= $id ?>-feedback" role="status"></div>
+      </div>
+
+      <div class="readings-history">
+        <div class="readings-history-header">
+          <h3 id="readings-<?= $id ?>-history"><?= $this->te('meter.history') ?></h3>
+          <button type="button" class="btn btn-red btn-sm" id="<?= $id ?>-delete-all"><?= $this->te('meter.delete_all') ?></button>
+        </div>
+        <div class="gas-history" role="group" aria-labelledby="readings-<?= $id ?>-title readings-<?= $id ?>-history" tabindex="0">
+          <table>
+            <thead><tr>
+              <th><?= $this->te('meter.date_time') ?></th>
+              <th><?= $this->te('meter.index_m3') ?></th>
+              <th>Delta</th>
+              <th aria-label="<?= $this->te('meter.actions') ?>"></th>
+            </tr></thead>
+            <tbody id="<?= $id ?>-tbody"><tr><td colspan="4" class="td-empty">…</td></tr></tbody>
+          </table>
+        </div>
+        <div class="form-feedback" id="<?= $id ?>-del-feedback" role="status"></div>
+        <?= $this->partial('_pager', ['id' => $energy . '-pager']) ?>
+      </div>
+    </div>
+  </section>
+  <?php endforeach; ?>
+</main>
 </div>
 <?php
     // État serveur (libellés i18n) transmis à meter-readings.js via un data block
@@ -327,6 +391,7 @@ $meterSelect = function (string $prefix, string $energyType) use ($metersByEnerg
 <script defer src="<?= \App\Support\Assets::url('assets/js/lang-switcher.js') ?>"></script>
 <script defer src="<?= \App\Support\Assets::url('assets/js/tz.js') ?>"></script>
 <script defer src="<?= \App\Support\Assets::url('assets/js/confirm.js') ?>"></script>
+<script defer src="<?= \App\Support\Assets::url('assets/js/tabs.js') ?>"></script>
 <script defer src="<?= \App\Support\Assets::url('assets/js/meter-readings.js') ?>"></script>
 </body>
 </html>

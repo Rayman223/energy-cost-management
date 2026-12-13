@@ -9,6 +9,8 @@ use App\Domain\Meter;
 use App\Support\Dates;
 use App\View\ViewFactory;
 use DateTimeImmutable;
+use DOMDocument;
+use DOMXPath;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -173,6 +175,28 @@ final class MeterReadingsPageTest extends TestCase
     public function testSectionIsAbsentWithoutAnyBattery(): void
     {
         self::assertStringNotContainsString('battery-target', $this->render([]));
+    }
+
+    public function testEachEnergyTabTargetsItsOwnEntryAndHistorySection(): void
+    {
+        $document = new DOMDocument();
+        $document->loadHTML('<?xml encoding="UTF-8">' . $this->render([$this->battery(null)]), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new DOMXPath($document);
+
+        self::assertSame(3.0, $xpath->evaluate('count(//*[@data-readings-tabs and @hidden]/button)'));
+        $energies = ['electricity' => ['Électricité', '⚡'], 'gas' => ['Gaz', '🔥'], 'water' => ['Eau', '💧']];
+        foreach ($energies as $energy => [$label, $icon]) {
+            $panelId = 'readings-' . $energy;
+            $panel = '//section[@id="' . $panelId . '" and not(@hidden)]';
+            $tab = '//*[@data-readings-tabs]/button[@aria-controls="' . $panelId . '"]';
+            self::assertSame($label, $xpath->evaluate('normalize-space(' . $tab . '/span[not(@aria-hidden)])'));
+            self::assertSame($icon, $xpath->evaluate('normalize-space(' . $tab . '/span[@aria-hidden="true"])'));
+            self::assertSame($label, $xpath->evaluate('normalize-space(' . $panel . '/h2)'));
+            self::assertSame(1.0, $xpath->evaluate('count(' . $panel . '//button[@id="' . $energy . '-btn"])'));
+            self::assertSame(1.0, $xpath->evaluate('count(' . $panel . '//tbody[@id="' . $energy . '-tbody"])'));
+        }
+
+        self::assertSame(1.0, $xpath->evaluate('count(//section[@id="readings-electricity"]//select[@id="battery-target"])'));
     }
 
     /**

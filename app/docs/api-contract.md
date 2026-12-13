@@ -68,10 +68,23 @@
 | `cost_estimate` | — | `estimateCurrentMonthElectricity()`. |
 | `gas_cost` | — | `estimateLastGasPeriod()`. |
 | `gas_month_cost` | `year`, `month` (mêmes défauts/validations que `month_cost`) | `estimateMonthGas(year, month)`. |
+| `annual_consumption` | `year` (défaut année courante UTC, de 2000 à 2100) | Rapport annuel avec `electricity`, `gas`, `water` et le récapitulatif TTC `expenses`. |
 | `water_month_cost` | `year`, `month` (mêmes défauts/validations que `month_cost`) | `estimateMonthWater(year, month)` — **volume m³ uniquement** (pas de coût : aucun tarif eau). |
 | `battery_history` | `battery_id?`, `page`, `per_page` | Page d'index d'UNE batterie (#26) : `{ items:[{ id, reading_at, charge:number\|null, discharge:number\|null, delta_charge:number\|null, delta_discharge:number\|null }], total, page, per_page }`, du plus récent au plus ancien. `battery_id` facultatif si le compte n'a qu'une batterie (cf. § Batteries). Un delta se prend contre le dernier relevé où **ce** compteur figurait, pas contre la ligne précédente. |
 | `tariffs` | — | `{ electricity: [...], gas: [...] }` ; chaque grille : `{ id, name, valid_from (Y-m-d), valid_to (Y-m-d|null, **exclue**), lines, pricing_mode }`. |
 | *(autre)* | — | `400 { ok:false, error:"Unknown action" }`. |
+
+### Dépenses TTC du rapport annuel
+
+`expenses.total` somme les estimations TTC disponibles de l’électricité, du gaz
+et de l’eau, crédits d’injection déjà inclus dans le coût électrique. Le montant
+est exprimé dans `expenses.currency`. `expenses.partial` indique qu’il manque
+des montants ou que la couverture des relevés ou des tarifs est incomplète.
+`expenses.total` et `expenses.currency` valent `null` lorsqu’aucun montant ne
+peut être totalisé. `expenses.mixed_currencies` signale un conflit de devises
+entre énergies ou entre grilles successives. Les estimations indiquent la devise
+de chaque sous-période dans `tariff_segments` et signalent par `mixed_currencies`
+les périodes dont les grilles utilisent plusieurs devises.
 
 ### Forme d'une estimation électricité (`cost_estimate`, `month_cost`)
 

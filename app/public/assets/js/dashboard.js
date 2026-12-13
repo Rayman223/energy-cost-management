@@ -691,6 +691,8 @@ function createMonthlyCostLoader(contentId, render) {
   const content = document.getElementById('annual-content');
   const prevBtn = document.getElementById('annual-nav-prev');
   const nextBtn = document.getElementById('annual-nav-next');
+  const currentAmount = document.getElementById('dashboard-annual-amount');
+  const currentNote = document.getElementById('dashboard-annual-note');
   if (!label || !content || !prevBtn || !nextBtn) return;
 
   // Année amorcée par le serveur (année courante UTC), déjà transmise pour la
@@ -705,9 +707,9 @@ function createMonthlyCostLoader(contentId, render) {
   // que formatMoney(), les `toFixed()` bruts affichant un point décimal partout.
   const _qtyFmt = new Intl.NumberFormat(APP_LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-  // Cache par année : revenir sur une année déjà consultée ne redéclenche pas
-  // trois estimations annuelles côté serveur. Même rôle que `yearCache`.
-  const annualCache = {};
+  // Partage aussi les requêtes en cours : revenir sur une année avant que le
+  // premier appel aboutisse ne redemande pas trois estimations.
+  const annualCache = new Map();
 
   // Libellés des registres en clés LITTÉRALES et non concaténées : une clé
   // construite (`'dash.annual.' + key`) échapperait à DashboardJsCatalogTest, qui
@@ -727,8 +729,25 @@ function createMonthlyCostLoader(contentId, render) {
     return `${_qtyFmt.format(Number(value))} ${unit}`;
   }
 
-  function money(value) {
-    return value === null || value === undefined ? '<span class="t-muted">—</span>' : formatMoney(value);
+  const expenseFormats = new Map([[APP_CURRENCY, _moneyFmt]]);
+
+  function expenseAmount(value, currency) {
+    if (!Number.isFinite(value) || typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency)) return '—';
+    if (!expenseFormats.has(currency)) {
+      expenseFormats.set(currency, new Intl.NumberFormat(APP_LOCALE, { style: 'currency', currency }));
+    }
+    return expenseFormats.get(currency).format(value);
+  }
+
+  function expenseNote(expenses) {
+    if (expenses?.mixed_currencies) return tr('dash.annual.expenses_mixed');
+    if (expenses?.total == null) return tr('dash.overview.cost_unavailable');
+    return expenses.partial ? tr('dash.annual.expenses_partial') : '';
+  }
+
+  function updateCurrentExpenses(data) {
+    if (currentAmount) currentAmount.textContent = expenseAmount(data?.expenses?.total, data?.expenses?.currency);
+    if (currentNote) currentNote.textContent = expenseNote(data?.expenses);
   }
 
   function row(item, total, cost, cls) {
@@ -755,6 +774,7 @@ function createMonthlyCostLoader(contentId, render) {
   function electricityRows(block) {
     let html = groupRow(tr('dash.annual.electricity'));
     if (!block || !block.available) return html + unavailableRow(block);
+    const money = (value) => expenseAmount(value, block.currency);
 
     (block.registers || []).forEach((r) => {
       const labelFn = REGISTER_LABELS[r.key];
@@ -790,22 +810,24 @@ function createMonthlyCostLoader(contentId, render) {
     // kWh absent = aucune grille gaz sur l'année : le volume reste affiché, et le
     // motif porté par la réponse dit pourquoi la conversion manque.
     const pcs = block.pcs != null ? ` <span class="at-note">${tr('dash.annual.pcs', { value: _qtyFmt.format(Number(block.pcs)) })}</span>` : '';
-    html += row(tr('dash.annual.energy'), qty(block.kwh, 'kWh') + (block.kwh != null ? pcs : ''), money(block.cost));
+    const cost = expenseAmount(block.cost, block.currency);
+    html += row(tr('dash.annual.energy'), qty(block.kwh, 'kWh') + (block.kwh != null ? pcs : ''), cost);
 
     if (block.kwh == null && block.reason_key) {
       html += row(`<span class="t-muted">${tr(block.reason_key)}</span>`, '', '');
     }
 
-    return html + row(tr('dash.annual.cost_total'), '', money(block.cost), 'annual-subtotal');
+    return html + row(tr('dash.annual.cost_total'), '', cost, 'annual-subtotal');
   }
 
   function waterRows(block) {
     let html = groupRow(tr('dash.water'));
     if (!block || !block.available) return html + unavailableRow(block);
 
+    const cost = expenseAmount(block.cost, block.currency);
     return html
-      + row(tr('dash.annual.volume'), qty(block.m3, 'm³'), money(block.cost))
-      + row(tr('dash.annual.cost_total'), '', money(block.cost), 'annual-subtotal');
+      + row(tr('dash.annual.volume'), qty(block.m3, 'm³'), cost)
+      + row(tr('dash.annual.cost_total'), '', cost, 'annual-subtotal');
   }
 
   /**
@@ -839,7 +861,14 @@ function createMonthlyCostLoader(contentId, render) {
       return;
     }
 
-    content.innerHTML = partialHtml(data) + `<div class="annual-wrap">
+    const expenses = data.expenses;
+    const expenseLabel = tr('dash.annual.expenses', { year: annualYear });
+    const note = expenseNote(expenses);
+    content.innerHTML = `<div class="annual-expenses">
+      <strong class="dashboard-tab-value">${escapeHtml(expenseAmount(expenses?.total, expenses?.currency))}</strong>
+      <span>${escapeHtml(expenseLabel)}</span>
+      ${note ? `<span class="dashboard-tab-meta">${escapeHtml(note)}</span>` : ''}
+    </div>` + partialHtml(data) + `<div class="annual-wrap">
       <table class="annual-table">
         <thead>
           <tr>
@@ -857,24 +886,28 @@ function createMonthlyCostLoader(contentId, render) {
     </div>`;
   }
 
+  async function requestAnnualReport(year) {
+    const res = await fetch(`api?action=annual_consumption&year=${year}`);
+    // Un échec HTTP doit rester une erreur et permettre un nouvel essai.
+    if (!res.ok) throw new Error(String(res.status));
+    const data = await res.json();
+    if (year === NOW_YEAR) updateCurrentExpenses(data);
+    return data;
+  }
+
   async function load(year) {
     updateNav();
-    if (annualCache[year]) {
-      render(annualCache[year]);
-      return;
+    content.innerHTML = `<div class="async-note">${tr('common.loading')}</div>`;
+    if (!annualCache.has(year)) {
+      annualCache.set(year, requestAnnualReport(year).catch((error) => {
+        annualCache.delete(year);
+        if (year === NOW_YEAR) updateCurrentExpenses(null);
+        throw error;
+      }));
     }
 
-    content.innerHTML = `<div class="async-note">${tr('common.loading')}</div>`;
     try {
-      const res = await fetch(`api?action=annual_consumption&year=${year}`);
-      // Une erreur d'API (422 sur l'année, 500) répond un JSON `{error: …}` que
-      // `render()` prendrait pour un récapitulatif vide : trois lignes « aucune
-      // donnée » au lieu du message d'erreur, et mises en cache par-dessus le marché.
-      if (!res.ok) throw new Error(String(res.status));
-      const data = await res.json();
-      annualCache[year] = data;
-      // L'année a pu changer pendant la requête : ne rendre que la réponse
-      // attendue, sinon un aller-retour rapide affiche l'année précédente.
+      const data = await annualCache.get(year);
       if (year === annualYear) render(data);
     } catch (e) {
       if (year === annualYear) render(null);
@@ -1313,7 +1346,10 @@ function monthLabel(ym) {
   return txt.charAt(0).toUpperCase() + txt.slice(1);
 }
 
+const chartLoadSeq = { electricity: 0, gas: 0, water: 0 };
+
 async function loadChart(days = 30) {
+  const seq = ++chartLoadSeq.electricity;
   ['btn-30','btn-365'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.color = '';
@@ -1325,14 +1361,12 @@ async function loadChart(days = 30) {
     // Vue « 1 an » : 12 points MENSUELS (#238). 365 barres journalières étaient
     // illisibles, et l'agrégation mensuelle est calculée côté serveur avec la
     // même interpolation à minuit que les cards de coût → chiffres cohérents.
-    if (days >= 365) {
-      const res  = await fetch('api?action=electricity_monthly_series&months=12');
-      renderChart(await res.json(), true);
-      return;
-    }
-    const res  = await fetch(`api?action=chart_data&days=${days}`);
+    const monthly = days >= 365;
+    const res = await fetch(monthly
+      ? 'api?action=electricity_monthly_series&months=12'
+      : `api?action=chart_data&days=${days}`);
     const data = await res.json();
-    renderChart(data);
+    if (seq === chartLoadSeq.electricity) renderChart(data, monthly);
   } catch (e) {
     console.warn('Chart load failed:', e);
   }
@@ -1441,6 +1475,7 @@ const UTIL_META = {
 };
 
 async function loadUtilChart(kind, months = 12) {
+  const seq = ++chartLoadSeq[kind];
   const meta = UTIL_META[kind];
 
   [12, 24].forEach(m => {
@@ -1462,19 +1497,26 @@ async function loadUtilChart(kind, months = 12) {
     }
   }
 
-  renderVolumeChart(meta.canvas, kind, utilData[kind][months] || [], meta.label, meta.color);
+  if (seq === chartLoadSeq[kind]) {
+    renderVolumeChart(meta.canvas, kind, utilData[kind][months] || [], meta.label, meta.color);
+  }
 }
 
-// Défaut « 12 mois » : les relevés gaz/eau sont souvent mensuels, une fenêtre
-// plus courte afficherait fréquemment un graphe quasi vide.
-loadUtilChart('gas', 12);
-loadUtilChart('water', 12);
+// Attend la première ouverture du panneau pour créer le graphique dans un
+// conteneur visible. La plage choisie reste en place aux ouvertures suivantes.
+const chartLoaders = new Map([
+  ['dashboard-electricity', () => loadChart(30)],
+  ['dashboard-gas', () => loadUtilChart('gas', 12)],
+  ['dashboard-water', () => loadUtilChart('water', 12)],
+]);
 
-// ── Live dongle polling ────────────────────────────────────────────────────
-// Retiré (P4, #47) : le serveur communautaire ne peut pas atteindre les
-// compteurs sur le LAN des membres. Les index arrivent par push (agent → API).
-
-loadChart(30);
+const tabbedDashboard = window.initTabs?.(document.getElementById('dashboard-tabs'), (panel) => {
+  const load = chartLoaders.get(panel.id);
+  if (!load) return;
+  chartLoaders.delete(panel.id);
+  load();
+});
+if (!tabbedDashboard) chartLoaders.forEach((load) => load());
 
 // ── Câblage des interactions (ex-handlers inline, retirés pour la CSP enforced) ──
 // Les attributs onclick ont été remplacés par des data-attributes + addEventListener
