@@ -94,3 +94,50 @@ Un parcours avec lecteur d’écran reste à effectuer.
   à vérifier sur l’instance exploitée le digest de l’image, la rétention et
   la protection du stockage externe, une restauration d’archive réelle en
   environnement isolé et le retour arrière.
+
+## Bilan de clôture du 13 décembre 2026
+
+Le tableau reprend les 21 points de l’[audit #133](https://github.com/Rayman223/energy-cost-management/issues/133). Pour chaque point transféré, il précise les résultats déjà obtenus et le travail repris dans l’issue de suivi.
+
+### Sécurité, authentification et confidentialité
+
+| Point de l’audit | Statut | Vérification ou suite |
+| --- | --- | --- |
+| Réponses HTTP 500/503 de l’API | Corrigé | Réponse publique générique, référence d’erreur et journalisation côté serveur. Les tests couvrent notamment les erreurs du routeur et du contrôle Basic Auth. [PR #139](https://github.com/Rayman223/energy-cost-management/pull/139) |
+| Erreurs techniques des pages publiques | Corrigé | Message générique sur `/stats` et les autres routes publiques concernées, avec tests de non-divulgation. [PR #139](https://github.com/Rayman223/energy-cost-management/pull/139) |
+| Propagation du blocage d’un compte | Confirmé | Le contrôle des sessions actives peut utiliser le statut en cache jusqu’à 60 secondes. Les tests couvrent la relecture du statut à l’expiration du cache. [PR #144](https://github.com/Rayman223/energy-cost-management/pull/144) |
+| Panne SQL pendant le contrôle du statut | Confirmé | Le maintien de la session active lors d’une erreur de vérification est documenté et testé. [PR #144](https://github.com/Rayman223/energy-cost-management/pull/144) |
+| CSP avec et sans publicité | Confirmé | Les tests vérifient les en-têtes avec et sans publicité. La validation du rendu d’AdSense et du CMP en navigateur reste à faire avant tout resserrement de la politique. [PR #144](https://github.com/Rayman223/energy-cost-management/pull/144), [issue #170](https://github.com/Rayman223/energy-cost-management/issues/170) |
+| Confidentialité entre publications de `/stats` | Transféré | Le seuil de cinq foyers a été vérifié sur des catégories et séries synthétiques. Le choix d’une règle entre publications reste à traiter. [Issue #168](https://github.com/Rayman223/energy-cost-management/issues/168) |
+| Isolation des comptes et périmètre du jeton Bearer | Transféré | L’export RGPD et les opérations ciblées d’ingestion ont été vérifiés. La matrice HTTP couvrant les lectures et mutations entre deux comptes reste à compléter. [PR #148](https://github.com/Rayman223/energy-cost-management/pull/148), [issue #170](https://github.com/Rayman223/energy-cost-management/issues/170) |
+| CSRF, HTTPS et proxy | Transféré | HSTS et les attributs du cookie de session ont été observés sur l’accueil HTTPS. Le parcours de connexion mémorisée a aussi été testé avec un fournisseur OIDC local. La couverture des actions mutantes et la configuration du proxy restent à vérifier en recette. [PR #166](https://github.com/Rayman223/energy-cost-management/pull/166), [issue #170](https://github.com/Rayman223/energy-cost-management/issues/170) |
+
+### Calculs, disponibilité et qualité
+
+| Point de l’audit | Statut | Vérification ou suite |
+| --- | --- | --- |
+| Calculs financiers de référence | Transféré | La TVA affichée est réconciliée avec les totaux HTVA et TTC arrondis, avec des tests sur les montants positifs et négatifs. Le jeu de référence élargi et le rapprochement avec des factures restent à établir. [PR #151](https://github.com/Rayman223/energy-cost-management/pull/151), [issue #169](https://github.com/Rayman223/energy-cost-management/issues/169) |
+| Temps et import des prix ENTSO-E | Corrigé | Les tests couvrent les changements d’heure, les résolutions de 15, 30 et 60 minutes, l’isolation par zone et le rejeu. Les publications incomplètes sont rejetées et les échecs temporaires donnent lieu à de nouvelles tentatives. [PR #146](https://github.com/Rayman223/energy-cost-management/pull/146), [PR #165](https://github.com/Rayman223/energy-cost-management/pull/165), [tests MariaDB](../../tests/Integration/DynamicPriceRepositoryDbTest.php) |
+| Surveillance des crons et des intégrations externes | Transféré | Les reprises et certains échecs ont été vérifiés avec des services simulés. L’échéance de fraîcheur par zone et la réception des alertes restent à valider en exploitation. [Issue #172](https://github.com/Rayman223/energy-cost-management/issues/172) |
+| Core Web Vitals | Transféré | Le LCP a été mesuré en laboratoire sur le guide kWh public. Le CLS par fenêtres de session, les mesures de terrain et le relevé sur le tableau de bord restent à compléter. [Issue #173](https://github.com/Rayman223/energy-cost-management/issues/173) |
+| Profilage SQL | Transféré | Les temps, les plans et le nombre de requêtes ont été relevés sur 175 220 relevés électriques fictifs. L’effet du volume et de la diversité des foyers et des énergies reste à mesurer. [PR #152](https://github.com/Rayman223/energy-cost-management/pull/152), [issue #171](https://github.com/Rayman223/energy-cost-management/issues/171) |
+| Pipeline d’assets et cache navigateur | Transféré | Les visites à froid et à chaud du guide ont fourni une mesure de transfert et de cache. Le relevé du tableau de bord reste à effectuer avant toute optimisation. [Issue #173](https://github.com/Rayman223/energy-cost-management/issues/173) |
+| Contrôles JavaScript en CI | Corrigé | La CI exécute les tests d’interaction du tableau de bord et du calculateur kWh avec Node.js, en complément des contrôles de syntaxe. [PR #147](https://github.com/Rayman223/energy-cost-management/pull/147) |
+| Couverture PHPUnit | Confirmé | Le relevé du 7 décembre a mesuré 86,87 % des lignes exécutables sous `app/src` et identifié des scénarios à compléter. La suite MariaDB conserve `--fail-on-skipped`. [PR #148](https://github.com/Rayman223/energy-cost-management/pull/148), [guide de contribution](../../CONTRIBUTING.md#measuring-phpunit-coverage) |
+| Audit des dépendances et des images | Transféré | La CI audite le verrou Composer et Dependabot suit les références du Dockerfile. Il reste à vérifier le digest en production et à auditer les composants de l’image déployée. [PR #149](https://github.com/Rayman223/energy-cost-management/pull/149), [issue #172](https://github.com/Rayman223/energy-cost-management/issues/172) |
+
+### Exploitation et documentation
+
+| Point de l’audit | Statut | Vérification ou suite |
+| --- | --- | --- |
+| Restauration des sauvegardes | Transféré | La CI restaure une archive dans une base MariaDB isolée et vérifie l’intégrité, les permissions et la rétention. L’exercice sur une archive réelle et la vérification du stockage externe restent à réaliser. [PR #150](https://github.com/Rayman223/energy-cost-management/pull/150), [issue #172](https://github.com/Rayman223/energy-cost-management/issues/172) |
+| Observabilité, déploiement et retour arrière | Transféré | Les 28 tests d’exploitation du relevé s’appuient sur des services simulés. Les contrôles de l’instance exploitée et le retour arrière en recette restent à documenter. [Issue #172](https://github.com/Rayman223/energy-cost-management/issues/172) |
+| Documentation de sécurité | Corrigé | La documentation décrit la CSP appliquée, le délai de relecture du statut et le comportement lors d’une panne SQL. [PR #144](https://github.com/Rayman223/energy-cost-management/pull/144), [revue de sécurité](security-review.md) |
+| SEO et accessibilité du site servi | Transféré | Les contrôles publics ont couvert le sitemap, les canoniques et variantes de langue de l’accueil et du guide, le noindex de la connexion et un parcours clavier du guide. Les parcours critiques et le lecteur d’écran restent à vérifier. [Issue #173](https://github.com/Rayman223/energy-cost-management/issues/173) |
+
+Les suites de non-régression des PR #139 et #144 couvrent les correctifs de
+sécurité livrés. Les constats sensibles suivent la [procédure de signalement privé](../../SECURITY.md).
+Les mesures SQL et web ci-dessus servent de références pour comparer toute
+optimisation sur un périmètre et avec un protocole comparables. Les vérifications
+qui nécessitent un déploiement de recette, l’instance exploitée ou des données
+de terrain sont rattachées aux issues de suivi.
