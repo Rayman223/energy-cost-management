@@ -12,24 +12,12 @@ use DateTimeImmutable;
 use PDO;
 
 /**
- * Agrégats communautaires de /stats (#8) — le PREMIER repository du projet qui
- * lit au-delà d'un seul foyer.
+ * Calcul des statistiques communautaires et personnelles.
  *
- * Partout ailleurs, un `user_id` injecté au constructeur borde chaque requête.
- * Ici il n'y en a pas, et c'est précisément ce qui rend cette classe sensible :
- * elle doit garantir par construction ce que le scoping garantissait ailleurs par
- * défaut. Trois règles, à faire respecter en revue de toute modification :
- *
- *   1. Aucune méthode ne renvoie de valeur attribuable à un foyer. Les agrégats
- *      par pays passent tous par {@see self::bucketed()}, qui applique le seuil de
- *      k-anonymat EN SQL — jamais en post-traitement PHP, où un oubli d'appel
- *      suffirait à publier une ligne isolée.
- *   2. Le prédicat de contribution ({@see self::CONTRIBUTOR}) exclut les foyers
- *      retirés du numérateur ET du dénominateur. Un foyer qui s'est retiré ne doit
- *      pas continuer à faire franchir le seuil à son pays — le pays resterait
- *      publié « grâce » à lui.
- *   3. Les méthodes prenant un `$userId` ne lisent que ce foyer, et l'appelant l'a
- *      déjà authentifié comme tel.
+ * La tâche de publication lit des observations internes avec leurs cohortes.
+ * \App\Repository\PublishedStatisticsRepository fournit les instantanés que
+ * lisent les pages web. Les méthodes prenant un identifiant de foyer restent
+ * limitées à cet identifiant.
  *
  * Un mot sur les index cumulés. `meter_readings.index_value` et
  * `utility_readings.counter_m3` sont des compteurs, pas des consommations : un
@@ -611,20 +599,11 @@ final class StatisticsRepository implements StatisticsRepositoryInterface
      * porterait que réseau et taxes, un prix artificiellement bas qui
      * empoisonnerait la moyenne du pays.
      */
-    private function activeGridRateCte(): string
+    private function activeGridRateCte(bool $atMonthEnd = false): string
     {
         return sprintf(
             <<<'SQL'
-            WITH active_grid AS (
-                SELECT g.id, g.user_id, g.currency, g.vat_rate,
-                       ROW_NUMBER() OVER (PARTITION BY g.user_id ORDER BY g.valid_from DESC, g.id DESC) AS rn
-                FROM tariff_grids g
-                WHERE g.energy_type  = 'electricity'
-                  AND g.pricing_mode = 'fixed'
-                  AND g.user_id IS NOT NULL
-                  AND g.valid_from <= CURDATE()
-                  AND (g.valid_to IS NULL OR g.valid_to > CURDATE())
-            ),
+            %s,
             grid_rate AS (
                 SELECT ag.user_id, ag.currency, ag.vat_rate,
                        SUM(l.amount_per_kwh * (%s)) AS ttc_per_kwh,
@@ -633,10 +612,11 @@ final class StatisticsRepository implements StatisticsRepositoryInterface
                                 ELSE 0 END) AS fixed_year_ttc
                 FROM active_grid ag
                 JOIN tariff_grid_lines l ON l.tariff_grid_id = ag.id
-                WHERE ag.rn = 1
+                WHERE ag.rn = 1 AND ag.pricing_mode = 'fixed'
                 GROUP BY ag.user_id, ag.currency, ag.vat_rate
             )
             SQL,
+            $this->activeGridCte($atMonthEnd, fixedOnly: !$atMonthEnd),
             TariffLineSql::perKwhWeightCase(),
             ComponentKind::FixedAnnual->value,
             ComponentKind::FixedMonthly->value,
@@ -644,34 +624,136 @@ final class StatisticsRepository implements StatisticsRepositoryInterface
     }
 
     /** Même périmètre, ventilé par catégorie tarifaire pour la comparaison par poste. */
-    private function activeGridCategoryCte(): string
+    private function activeGridCategoryCte(bool $atMonthEnd = false): string
     {
         return sprintf(
             <<<'SQL'
-            WITH active_grid AS (
-                SELECT g.id, g.user_id, g.currency,
-                       ROW_NUMBER() OVER (PARTITION BY g.user_id ORDER BY g.valid_from DESC, g.id DESC) AS rn
-                FROM tariff_grids g
-                WHERE g.energy_type  = 'electricity'
-                  AND g.pricing_mode = 'fixed'
-                  AND g.user_id IS NOT NULL
-                  AND g.valid_from <= CURDATE()
-                  AND (g.valid_to IS NULL OR g.valid_to > CURDATE())
-            ),
+            %s,
             grid_category AS (
                 SELECT ag.user_id, ag.currency,
                        %s AS category,
                        SUM(l.amount_per_kwh * (%s)) AS ttc_per_kwh
                 FROM active_grid ag
                 JOIN tariff_grid_lines l ON l.tariff_grid_id = ag.id
-                WHERE ag.rn = 1
+                WHERE ag.rn = 1 AND ag.pricing_mode = 'fixed'
                   AND l.component_kind IN (%s)
                 GROUP BY ag.user_id, ag.currency, category
             )
             SQL,
+            $this->activeGridCte($atMonthEnd, fixedOnly: !$atMonthEnd),
             TariffLineSql::categoryCase(),
             TariffLineSql::perKwhWeightCase(),
             TariffLineSql::perKwhKindList(),
+        );
+    }
+
+    private function activeGridCte(bool $atMonthEnd, bool $fixedOnly = false): string
+    {
+        return sprintf(
+            <<<'SQL'
+            WITH reference_day AS (SELECT %s AS as_of_date),
+            active_grid AS (
+                SELECT g.id, g.user_id, g.currency, g.vat_rate, g.pricing_mode,
+                       ROW_NUMBER() OVER (PARTITION BY g.user_id ORDER BY g.valid_from DESC, g.id DESC) AS rn
+                FROM tariff_grids g
+                CROSS JOIN reference_day ref
+                WHERE g.energy_type = 'electricity' AND g.user_id IS NOT NULL
+                  AND g.valid_from <= ref.as_of_date AND (g.valid_to IS NULL OR g.valid_to > ref.as_of_date)
+                  %s
+            )
+            SQL,
+            $atMonthEnd ? 'CAST(:on_date AS DATE)' : 'CURDATE()',
+            $fixedOnly ? "AND g.pricing_mode = 'fixed'" : '',
+        );
+    }
+
+    /**
+     * Observations internes à la clôture du lot. Les appartenances restent
+     * privées, avec le même périmètre que les valeurs correspondantes.
+     *
+     * @return array{prices: list<array<string, mixed>>, categories: list<array<string, mixed>>,
+     *     mix: list<array<string, mixed>>, usage: list<array<string, mixed>>}
+     */
+    public function publicationSamples(DateTimeImmutable $from, DateTimeImmutable $to): array
+    {
+        $date = ['on_date' => $to->modify('-1 day')->format('Y-m-d')];
+        $contributing = ' JOIN user_profiles up ON up.user_id = sample.user_id'
+            . " JOIN users u ON u.id = sample.user_id AND u.status = 'active'"
+            . ' WHERE ' . self::CONTRIBUTOR;
+
+        return [
+            'prices' => $this->fetchAll($this->activeGridRateCte(true) .
+                ' SELECT sample.user_id, up.country, sample.currency, sample.ttc_per_kwh, sample.fixed_year_ttc,'
+                . ' sample.ttc_per_kwh / (1 + sample.vat_rate / 100) AS htva_per_kwh'
+                . ' FROM grid_rate sample' . $contributing . ' AND sample.ttc_per_kwh > 0', $date),
+            'categories' => $this->fetchAll($this->activeGridCategoryCte(true) .
+                ' SELECT sample.user_id, up.country, sample.currency, sample.category, sample.ttc_per_kwh'
+                . ' FROM grid_category sample' . $contributing, $date),
+            'mix' => $this->fetchAll($this->activeGridCte(true) .
+                " SELECT sample.user_id, up.country, CASE WHEN sample.pricing_mode = 'fixed'"
+                . " THEN 'fixed' ELSE 'dynamic' END AS pricing_mode"
+                . ' FROM active_grid sample' . $contributing . ' AND sample.rn = 1', $date),
+            'usage' => $this->fetchAll($this->monthlyObservationCte() .
+                ' SELECT sample.user_id, up.country, sample.energy, sample.value'
+                . ' FROM monthly_usage sample' . $contributing, $this->window($from, $to)),
+        ];
+    }
+
+    /** @return array<string, float> */
+    public function householdMonthlyObservations(int $userId, DateTimeImmutable $from, DateTimeImmutable $to): array
+    {
+        $rows = $this->fetchAll($this->monthlyObservationCte(personal: true) .
+            ' SELECT month, value FROM monthly_usage ORDER BY month',
+            $this->window($from, $to) + ['uid' => $userId],
+        );
+
+        $series = [];
+        foreach ($rows as $row) {
+            $series[(string) $row['month']] = (float) $row['value'];
+        }
+        return $series;
+    }
+
+    private function monthlyObservationCte(bool $personal = false): string
+    {
+        $utilityReadings = <<<'SQL'
+            UNION ALL
+            SELECT ur.user_id, ur.energy_type, ur.meter_id, ur.reading_at, ur.counter_m3
+            FROM utility_readings ur CROSS JOIN bounds b
+            WHERE ur.reading_at >= b.start_at AND ur.reading_at < b.end_at
+            SQL;
+
+        // Seuls les deltas positifs ou stables entre deux relevés du même mois
+        // contribuent. Aucun index d'un autre mois n'entre dans ce calcul.
+        return sprintf(
+            <<<'SQL'
+            WITH bounds AS (SELECT CAST(:from AS DATETIME) AS start_at, CAST(:to AS DATETIME) AS end_at),
+            observations AS (
+                SELECT m.user_id, 'electricity' AS energy, r.id AS series_id,
+                       rd.reading_at, rd.index_value AS value
+                FROM meter_readings rd
+                JOIN meter_registers r ON r.id = rd.register_id
+                JOIN meters m ON m.id = r.meter_id
+                CROSS JOIN bounds b
+                WHERE r.register_key IN ('import_t1', 'import_t2')
+                  AND rd.reading_at >= b.start_at AND rd.reading_at < b.end_at
+                  %s
+                %s
+            ), dated AS (
+                SELECT user_id, energy, series_id, reading_at, value, DATE_FORMAT(reading_at, '%%Y-%%m') AS month
+                FROM observations
+            ), deltas AS (
+                SELECT user_id, energy, month, value
+                    - LAG(value) OVER (PARTITION BY energy, series_id, month ORDER BY reading_at) AS delta
+                FROM dated
+            ), monthly_usage AS (
+                SELECT user_id, energy, month, SUM(delta) AS value
+                FROM deltas WHERE delta >= 0
+                GROUP BY user_id, energy, month
+            )
+            SQL,
+            $personal ? 'AND m.user_id = :uid' : '',
+            $personal ? '' : $utilityReadings,
         );
     }
 

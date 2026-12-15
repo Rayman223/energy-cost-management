@@ -126,10 +126,10 @@ final class StatsCountryFilterTest extends TestCase
 
     public function testAnUnpublishedCountryFallsBackToTheOverallViewWithAnExplanation(): void
     {
-        // Pays valide, mais sous le seuil d'anonymat : pas de fiche.
+        // Pays valide sans chiffres publiés pour la période.
         $html = $this->render('DE');
 
-        self::assertStringContainsString("pas encore assez de foyers contributeurs", $html);
+        self::assertStringContainsString('Aucun chiffre publié pour ce pays sur la période.', $html);
         self::assertStringNotContainsString('<option value="DE" selected', $html);
         // La page reste utile : le récapitulatif global est toujours là.
         self::assertStringContainsString('Tous pays confondus', $html);

@@ -4,8 +4,8 @@ L’[issue #168](https://github.com/Rayman223/energy-cost-management/issues/168)
 fixe la règle à appliquer aux statistiques communautaires. Le
 [relevé de décembre 2026](audit-133-mesures.md#vérifications-complémentaires)
 a vérifié sur des foyers fictifs le masquage sous le seuil de cinq pour une
-catégorie et une série. Cette règle de publication reste à mettre en œuvre
-avant de pouvoir annoncer les garanties ci-dessous aux utilisateurs.
+catégorie et une série. La publication par instantanés prolonge ce contrôle
+en comparant les cohortes dans le temps.
 
 ## Cadence et garanties retenues
 
@@ -47,8 +47,8 @@ avant de pouvoir annoncer les garanties ci-dessous aux utilisateurs.
   publication les fenêtres glissantes et les classements calculés à partir de
   données communautaires en direct jusqu’à validation d’une règle adaptée. [NIST SP 800-188, § 3.4](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-188.pdf#page=48)
 
-Le retrait prime sur la cadence. Dès sa confirmation, les nouvelles réponses
-servies par l’instance masquent toutes les cellules encore accessibles qui
+Le retrait prime sur la cadence. Toute requête commencée après sa confirmation
+reçoit un rendu qui masque toutes les cellules encore accessibles qui
 incluent ce foyer ainsi que leurs valeurs dépendantes. Cela couvre les réponses
 en cache sous le contrôle de l’instance. Les cellules masquées restent masquées
 pour ces périodes et les instantanés suivants excluent le foyer tant que le
@@ -104,14 +104,38 @@ servi jusqu’au lot suivant sans invalidation garderait les trois cellules
 concernées visibles pendant 29 jours. Le masquage des valeurs dépendantes peut
 réduire davantage la couverture.
 
-## Vérifications d’application
+## Application et exploitation
 
-Lors de la mise en œuvre, couvrir avec des tests de régression le seuil exact,
-les cohortes stables, une petite variation dans chaque sens, le changement de
-membres à effectif constant, l’écart avec la dernière publication après un mois
-masqué et les limites de période UTC. Tester aussi le rejeu du lot, les données
-tardives, le retrait entre deux lots et pendant un lot, ainsi que l’absence de
-republication après une réinscription. Vérifier le masquage des cellules et de
-leurs valeurs dépendantes dans les rendus publics, les comparaisons après
-connexion et les réponses en cache. Acheminer tout constat sensible via la
-[procédure de signalement privé](../../SECURITY.md#reporting-a-vulnerability).
+- La migration enregistre la bascule et ouvre la première période au premier
+  jour du mois suivant. Le site affiche l’état indisponible jusqu’au premier
+  lot admissible. Les tarifs et modes de contrat sont ceux en vigueur le
+  dernier jour du mois publié.
+- La tâche `statistics-publication` de l’ordonnanceur interne utilise le créneau
+  UTC. Sur une instance équipée de son propre cron, exécuter
+  `php app/scripts/run_scheduled_task.php statistics-publication` le 5 à 00 h
+  dans un calendrier UTC. Un lot manqué ou mis en pause reste indisponible pour
+  la période. Le journal de la tâche est `logs/statistics-publication.log`.
+- Les consommations communautaires sont les moyennes des variations observées
+  entre relevés du même mois. Le graphique électrique réutilise le point déjà
+  publié pour chaque mois. Les comparaisons personnelles gardent la fenêtre
+  annuelle pour le coût et la consommation personnels.
+- Le tarif privilégie la devise de référence du pays, puis la devise comptant
+  le plus de foyers éligibles. Le choix reste figé après publication. Le total
+  tarifaire et ses catégories sont masqués ensemble lorsqu’une catégorie compte une cohorte
+  différente du total ou échoue au contrôle. Les deux modes de contrat doivent
+  être admissibles pour afficher la répartition. Le groupe « Autres » reste
+  indisponible avec ce découpage.
+- Un retrait depuis le compte, un blocage ou un effacement masque les cellules
+  liées en base dans la même transaction. Les totaux et les décomptes de
+  couverture du lot sont alors masqués. Les routes concernées servent leurs
+  réponses avec `Cache-Control: no-store`. Purger tout cache applicatif ou
+  proxy configuré pour ces routes lors de la bascule.
+- Les cohortes privées conservent des clés aléatoires pour comparer les lots.
+  L’effacement d’un compte détruit la correspondance avec ces clés. Les clés
+  restantes servent de référence pour les publications futures.
+
+Les tests MariaDB couvrent les bornes UTC, le seuil exact, le rejeu, les
+données tardives, le masquage complémentaire, les changements de cohorte et la
+prise en compte d’un retrait pendant un lot. Ils vérifient que le retrait et
+la réinscription ne rétablissent pas une cellule masquée. Acheminer tout
+constat sensible via la [procédure de signalement privé](../../SECURITY.md#reporting-a-vulnerability).

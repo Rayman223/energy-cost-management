@@ -45,22 +45,22 @@ réconcilier lors du découplage).
 
 Seule page du site rendue à un visiteur **anonyme** tout en partageant la coquille
 applicative. Le rendu s'enrichit d'un bloc personnel quand une session existe,
-sans jamais l'exiger. Les agrégats sont k-anonymisés en SQL (seuil de 5 foyers
-contributeurs), et un membre peut se retirer depuis `/account`.
+sans jamais l'exiger. Les chiffres communautaires proviennent des instantanés
+mensuels. Un membre peut se retirer depuis `/account`. [Règle de publication](publication-statistiques.md)
 
 | État | Déclencheur | Rendu attendu |
 |------|-------------|---------------|
 | **Anonyme** | Aucune session, mode OIDC actif | Blocs publics seuls ; en-tête sans navigation privée ni bouton de déconnexion ; encart « Se connecter ». **Aucun cookie de session n'est posé** (la session n'est sondée que si un cookie existe déjà). |
-| **Connecté, pays renseigné** | Session valide + `user_profiles.country` non nul | Bloc personnel EN PREMIER (tarif au kWh, consommation, percentile, coût réel), puis graphes 12 mois et par poste, puis les blocs publics. |
+| **Connecté, pays renseigné** | Session valide + `user_profiles.country` non nul | Bloc personnel EN PREMIER (tarif au kWh, consommation, coût réel), puis graphes 12 mois et par poste, puis les blocs publics. |
 | **Connecté, sans pays** | Session valide, `country` nul | Pas de bloc personnel : invite à compléter le profil, avec lien vers `/account`. Les blocs publics restent affichés. |
 | **Connecté, retiré des statistiques** | `stats_opt_out = 1` | Bloc personnel affiché normalement, précédé d'un avertissement : les chiffres restent visibles, mais ne comptent dans aucune moyenne. |
-| **Pays sous le seuil** | Moins de 5 foyers contributeurs dans le pays | Le pays est fondu dans « Autres pays » (aucune valeur, seulement un nombre de foyers) ; percentile masqué ; comparaison de moyenne à `—`. |
-| **Corpus insuffisant** | Aucun agrégat ne franchit le seuil | Message explicatif à la place des tableaux et graphes — jamais un tableau vide. |
+| **Chiffre indisponible** | Cellule masquée ou absente du lot | Comparaison à `—` et point absent de la série. |
+| **Mois indisponible** | Aucun chiffre communautaire n’est publié pour le mois | Message d’indisponibilité. Les prix de marché publics peuvent rester visibles. |
 | **Erreur BDD** | Exception au bootstrap ou au chargement → `$dbError` | La page se rend quand même : bandeau d'erreur, sections à `—`, aucune trace d'exception. |
 | **Instance en Basic Auth** | Mode OIDC **désactivé** | La page N'EST PAS publique : `AuthGuard::protect()` s'applique comme sur toute autre page. Sans cela, `/stats` percerait l'allowlist IP d'une installation auto-hébergée. |
 | **Compte bloqué** | Session vivante mais `users.status <> 'active'` | Rendu anonyme : `AuthGuard::protect()` n'ayant pas tourné, la route vérifie `isActive()` elle-même. |
 | **Pays sélectionné** | `?country=XX` publié | Fiche du pays (tarifs, consommations, part dynamique) et écarts à la moyenne tous pays, à devise égale. Canonical propre à l'URL. |
-| **Pays sélectionné non publié** | `?country=XX` valide mais sous le seuil | Retour à la vue « tous pays » avec une explication, la liste déroulante revient sur « Tous les pays ». Jamais de 404. La page passe en `noindex`. |
+| **Pays sélectionné non publié** | `?country=XX` valide sans chiffre publié | Retour à la vue « tous pays » avec une explication, la liste déroulante revient sur « Tous les pays ». Jamais de 404. La page passe en `noindex`. |
 | **Pays inconnu** | `?country=` inexploitable | Paramètre ignoré, vue « tous pays ». |
 
 > **Foyers affichés.** Les cartes de couverture comptent les foyers et pays

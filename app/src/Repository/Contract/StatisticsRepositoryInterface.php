@@ -7,23 +7,16 @@ namespace App\Repository\Contract;
 use DateTimeImmutable;
 
 /**
- * Lecture des agrégats communautaires publiés par /stats (#8). Seam de test :
- * permet de faire tourner StatisticsService sans base de données.
+ * Données statistiques communautaires et personnelles.
  *
- * CONTRAT DE CONFIDENTIALITÉ — il porte tout le poids de cette fonctionnalité,
- * puisque c'est la première lecture inter-tenants du projet :
+ * Le lecteur d’instantanés est utilisé pour les pages web. Les calculs internes
+ * du repository source alimentent la publication et les comparaisons du foyer
+ * qui les a fournies. Le seuil s’applique à chaque cellule publiée et les
+ * foyers retirés ne contribuent aux nouveaux lots ni au numérateur ni au
+ * dénominateur.
  *
- *   1. Aucune méthode ne renvoie une valeur attribuable à un foyer identifiable.
- *      Toute méthode « par pays » n'émet une ligne que si le pays compte au moins
- *      {@see StatisticsRepositoryInterface::MIN_HOUSEHOLDS} foyers contributeurs ;
- *      les pays sous le seuil sont fondus dans un bucket « ZZ » qui n'est
- *      lui-même publié que s'il franchit ce même seuil.
- *   2. Un foyer retiré (`user_profiles.stats_opt_out`) sort du numérateur ET du
- *      dénominateur : il ne fait plus franchir le seuil à son pays.
- *   3. Les seules méthodes acceptant un `$userId` ne renvoient QUE les données de
- *      ce foyer — l'appelant les a déjà authentifiées comme siennes.
- *
- * @see \App\Repository\StatisticsRepository implémentation concrète (PDO/MySQL).
+ * @see \App\Repository\PublishedStatisticsRepository
+ * @see \App\Repository\StatisticsRepository
  */
 interface StatisticsRepositoryInterface
 {

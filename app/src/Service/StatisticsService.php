@@ -9,28 +9,20 @@ use App\Domain\EuropeanCountries;
 use App\Domain\TariffGrid;
 use App\Domain\TariffUnitRate;
 use App\Repository\Contract\StatisticsRepositoryInterface;
+use App\Repository\PublishedStatisticsRepository;
+use App\Repository\StatisticsPublicationRepository;
 use App\Repository\StatisticsRepository;
+use App\Support\Dates;
 use DateTimeImmutable;
+use PDO;
 
 /**
  * Compose les statistiques communautaires de /stats (#8).
  *
- * Le service ne fait AUCUNE requête : le repository lui remet des agrégats déjà
- * k-anonymisés, et il se charge de ce qui relève du choix éditorial — quelle
- * devise fait référence pour un pays, quelle résolution de prix spot afficher,
- * comment situer un foyer dans son pays. Séparation utile : la garantie de
- * confidentialité tient dans un seul fichier, celui qui écrit le SQL.
- *
- * Il ne connaît pas non plus la locale : il renvoie des codes ISO que le template
- * traduit via {@see EuropeanCountries::name()}. Le JS n'ayant pas accès à ext-intl,
- * c'est le template qui lui passe les noms résolus.
- *
- * ARRONDIS DE PUBLICATION — ce n'est pas de la cosmétique. Le k-anonymat protège
- * mal contre l'observation répétée : si un pays passe de 5 à 6 foyers, la
- * différence entre les deux moyennes publiées livre exactement la valeur du
- * nouvel arrivant. Arrondir la publication rend cette soustraction beaucoup moins
- * précise. Ça n'élimine pas l'attaque (il faudrait du bruit aléatoire, hors
- * périmètre ici) : c'est une atténuation, documentée comme telle dans /privacy.
+ * Le lecteur d’instantanés fournit les données communautaires au site.
+ * Le service compose les moyennes publiées, sélectionne la résolution du prix
+ * spot et assemble les chiffres du foyer avec les références déjà publiées.
+ * Il laisse la traduction des codes ISO au rendu.
  *
  * @phpstan-type CountryPrice array{country: string, is_other: bool, currency: string,
  *     households: int, ttc_per_kwh: float|null, htva_per_kwh: float|null, fixed_year_ttc: float|null}
@@ -38,7 +30,7 @@ use DateTimeImmutable;
  * @phpstan-type PricingMix array{country: string, is_other: bool, fixed: int, dynamic: int, dynamic_pct: float}
  * @phpstan-type SpotZone array{zone: string, resolution_min: int, avg_price: float, points: int,
  *     first_at: string, last_at: string}
- * @phpstan-type StatsOverview array{window: array{from: string, to: string, months: int},
+ * @phpstan-type StatsOverview array{window: array{from: string, to: string, months: int, published_at?: string|null},
  *     k: int, coverage: array{households: int, countries: int}, prices: list<CountryPrice>,
  *     electricity: list<CountryUsage>, gas: list<CountryUsage>, water: list<CountryUsage>,
  *     mix: list<PricingMix>, spot: list<SpotZone>, has_data: bool}
@@ -75,19 +67,16 @@ final class StatisticsService
     {
     }
 
-    /**
-     * Statistiques publiques du site.
-     *
-     * Mémoïsé pour la durée de la requête : la page les affiche une fois, et le
-     * bloc privé les relit pour situer le foyer. Pas de cache inter-requêtes —
-     * APCu n'est pas une dépendance déclarée du projet (le chemin de code serait
-     * absent en CLI comme en CI, donc jamais testé), et un cache fichier
-     * demanderait un répertoire inscriptible que le déploiement ne garantit pas.
-     * Si la page devient coûteuse sur un gros corpus, la marche suivante est une
-     * couche APCu opportuniste, pas une table d'agrégats précalculés.
-     *
-     * @return StatsOverview
-     */
+    public static function published(PDO $pdo, ?DateTimeImmutable $now = null): self
+    {
+        return new self(new PublishedStatisticsRepository(
+            new StatisticsPublicationRepository($pdo),
+            new StatisticsRepository($pdo),
+            $now ?? Dates::nowUtc(),
+        ));
+    }
+
+    /** @return StatsOverview */
     public function publicOverview(?DateTimeImmutable $from = null, ?DateTimeImmutable $to = null): array
     {
         if ($this->overview !== null) {
@@ -98,6 +87,20 @@ final class StatisticsService
         $from ??= $defaultFrom;
         $to   ??= $defaultTo;
 
+        $window = [
+            'from' => $from->format('Y-m-d'),
+            'to' => $to->format('Y-m-d'),
+            'months' => StatisticsRepository::WINDOW_MONTHS,
+        ];
+        if ($this->stats instanceof PublishedStatisticsRepository) {
+            $window = [
+                'from' => $this->stats->period->from->format('Y-m-d'),
+                'to' => $this->stats->period->to->modify('-1 day')->format('Y-m-d'),
+                'months' => 1,
+                'published_at' => $this->stats->publishedAt,
+            ];
+        }
+
         $prices = $this->composePrices($this->stats->unitRateByCountry());
         $elec   = $this->composeUsage($this->stats->electricityUsageByCountry($from, $to));
         $gas    = $this->composeUsage($this->stats->utilityUsageByCountry('gas', $from, $to));
@@ -106,11 +109,7 @@ final class StatisticsService
         $spot   = $this->composeSpot($this->stats->spotPriceByZone($from, $to));
 
         $this->overview = [
-            'window'      => [
-                'from'   => $from->format('Y-m-d'),
-                'to'     => $to->format('Y-m-d'),
-                'months' => StatisticsRepository::WINDOW_MONTHS,
-            ],
+            'window'      => $window,
             'k'           => StatisticsRepositoryInterface::MIN_HOUSEHOLDS,
             'coverage'    => $this->stats->coverage(),
             'prices'      => $prices,
@@ -119,26 +118,13 @@ final class StatisticsService
             'water'       => $water,
             'mix'         => $mix,
             'spot'        => $spot,
-            'has_data'    => $prices !== [] || $elec !== [] || $gas !== [] || $water !== [],
+            'has_data'    => $prices !== [] || $elec !== [] || $gas !== [] || $water !== [] || $mix !== [],
         ];
 
         return $this->overview;
     }
 
-    /**
-     * Portée du corpus : foyers contributeurs et pays couverts (#85).
-     *
-     * Une seule requête, là où {@see publicOverview()} en lance sept. La page
-     * d'accueil publique n'affiche que ces deux chiffres et c'est la page la
-     * plus visitée du site — y déclencher tous les agrégats par pays
-     * (tarifs, trois consommations sur douze mois, mix, prix spot) coûterait
-     * sur chaque visite anonyme et chaque passage de robot.
-     *
-     * Déjà mémoïsé si l'aperçu complet a été calculé : on ne relit pas la base
-     * pour une valeur qu'on a en main.
-     *
-     * @return array{households: int, countries: int}
-     */
+    /** @return array{households: int, countries: int} */
     public function coverage(): array
     {
         return $this->overview['coverage'] ?? $this->stats->coverage();
@@ -178,11 +164,12 @@ final class StatisticsService
             }
         }
 
-        $prices = $this->overallPrices($overview['prices']);
-        $elec   = self::overallUsage($overview['electricity']);
-        $gas    = self::overallUsage($overview['gas']);
-        $water  = self::overallUsage($overview['water']);
-        $mix    = self::overallMix($overview['mix']);
+        $showTotals = !($this->stats instanceof PublishedStatisticsRepository && $this->stats->hasWithdrawals);
+        $prices = $showTotals ? $this->overallPrices($overview['prices']) : [];
+        $elec   = $showTotals ? self::overallUsage($overview['electricity']) : null;
+        $gas    = $showTotals ? self::overallUsage($overview['gas']) : null;
+        $water  = $showTotals ? self::overallUsage($overview['water']) : null;
+        $mix    = $showTotals ? self::overallMix($overview['mix']) : null;
 
         // Foyers qui alimentent RÉELLEMENT les chiffres publiés, et non tous
         // les contributeurs déclarés que compte `coverage()` : un compte au
@@ -206,7 +193,7 @@ final class StatisticsService
 
         return [
             'households'  => $households,
-            'countries'   => \count($countries),
+            'countries'   => $showTotals ? \count($countries) : 0,
             'prices'      => $prices,
             'electricity' => $elec,
             'gas'         => $gas,
@@ -380,6 +367,10 @@ final class StatisticsService
             $households = max($households, (int) $mix['fixed'] + (int) $mix['dynamic']);
         }
 
+        if ($this->stats instanceof PublishedStatisticsRepository && $this->stats->hasWithdrawals) {
+            $households = 0;
+        }
+
         return [
             'country'         => $country,
             // Dérivé du code lui-même : se fier à la première ligne trouvée
@@ -467,20 +458,26 @@ final class StatisticsService
             : null;
 
         $countryPrice = $this->findCountry($overview['prices'], $country);
-        $countryRate  = $countryPrice['ttc_per_kwh'] ?? null;
+        $published = $this->stats instanceof PublishedStatisticsRepository;
+        $comparableCurrency = !$published || $countryPrice === null
+            || ($activeGrid->currency ?? $currency) === $countryPrice['currency'];
+        $countryRate = $comparableCurrency ? ($countryPrice['ttc_per_kwh'] ?? null) : null;
 
         $mySeries      = $this->stats->householdMonthlySeries($userId, $from, $to);
         $countrySeries = $this->stats->countryMonthlySeries($country, $from, $to);
 
-        $myUsage      = $this->annualise($mySeries);
-        $countryUsage = ($this->findCountry($overview['electricity'], $country)['value'] ?? null);
+        $annualSeries = $this->stats instanceof PublishedStatisticsRepository
+            ? $this->stats->householdAnnualSeries($userId, $from, $to)
+            : $mySeries;
+        $myUsage = $this->annualise($annualSeries);
+        $countryUsage = $published ? null : ($this->findCountry($overview['electricity'], $country)['value'] ?? null);
 
         $rateRank  = $myRate !== null ? $this->stats->rateRankInCountry($country, $myRate) : null;
         $usageRank = $myUsage !== null ? $this->stats->usageRankInCountry($country, $myUsage, $from, $to) : null;
 
         return [
             'country'          => $country,
-            'currency'         => $countryPrice['currency'] ?? $currency,
+            'currency'         => $comparableCurrency ? ($countryPrice['currency'] ?? $currency) : $currency,
             'opted_out'        => $optedOut,
             'households'       => $countryPrice['households'] ?? 0,
             'my_rate'          => $myRate,
@@ -493,7 +490,7 @@ final class StatisticsService
             'rate_percentile'  => self::percentile($rateRank),
             'usage_percentile' => self::percentile($usageRank),
             'monthly'          => $this->composeMonthly($mySeries, $countrySeries, $from, $to),
-            'categories'       => $this->composeCategories($country, $activeGrid),
+            'categories'       => $this->composeCategories($country, $activeGrid, $comparableCurrency),
         ];
     }
 
@@ -724,10 +721,10 @@ final class StatisticsService
      *
      * @return list<CategoryPoint>
      */
-    private function composeCategories(string $country, ?TariffGrid $activeGrid): array
+    private function composeCategories(string $country, ?TariffGrid $activeGrid, bool $compare): array
     {
         $averages = [];
-        foreach ($this->stats->unitRateByCountryAndCategory() as $row) {
+        foreach ($compare ? $this->stats->unitRateByCountryAndCategory() : [] as $row) {
             if ($row['bucket'] === $country) {
                 $averages[$row['category']] = $row['ttc_per_kwh'];
             }

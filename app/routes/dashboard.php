@@ -9,7 +9,6 @@ use App\Repository\BatteryReadingRepository;
 use App\Repository\BatteryRepository;
 use App\Repository\DynamicPriceRepository;
 use App\Repository\ElectricityReadingRepository;
-use App\Repository\StatisticsRepository;
 use App\Repository\LoadProfileRepository;
 use App\Repository\TariffRepository;
 use App\Repository\UserRepository;
@@ -92,13 +91,12 @@ if (AuthGuard::isOidcEnabled($config)) {
         // simplement pas de chiffres.
         $coverage = null;
         try {
-            $coverage = (new StatisticsService(
-                new StatisticsRepository((new Database($config['database']))->pdo()),
-            ))->coverage();
+            $coverage = StatisticsService::published((new Database($config['database']))->pdo())->coverage();
         } catch (\Throwable $e) {
             ServerError::log($e, 'dashboard/coverage');
         }
 
+        header('Cache-Control: no-store');
         echo $landing->render('welcome', [
             'available'     => Locale::available($config),
             'discordUrl'    => DiscordLink::inviteUrl($config),
