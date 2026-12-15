@@ -1,0 +1,9 @@
+{
+  "version": "1.3.23",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.23",
+      "content": "**Documentation**\n- Define the publication policy for community statistics and link it from the audit record. The policy sets a monthly schedule, minimum contributor and cohort-change requirements, and immediate suppression after a household withdraws. A fictional comparison shows how these choices affect the availability of totals, categories and time series. The policy documents the behavior to implement."
+    }
+  }
+}
