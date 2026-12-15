@@ -447,6 +447,8 @@ final class StatisticsService
             return null;
         }
 
+        $published = $this->stats instanceof PublishedStatisticsRepository;
+        $country = $published ? strtoupper($country) : $country;
         [$defaultFrom, $defaultTo] = StatisticsRepository::defaultWindow();
         $from ??= $defaultFrom;
         $to   ??= $defaultTo;
@@ -458,18 +460,14 @@ final class StatisticsService
             : null;
 
         $countryPrice = $this->findCountry($overview['prices'], $country);
-        $published = $this->stats instanceof PublishedStatisticsRepository;
         $comparableCurrency = !$published || $countryPrice === null
-            || ($activeGrid->currency ?? $currency) === $countryPrice['currency'];
+            || strtoupper($activeGrid->currency ?? $currency) === $countryPrice['currency'];
         $countryRate = $comparableCurrency ? ($countryPrice['ttc_per_kwh'] ?? null) : null;
 
         $mySeries      = $this->stats->householdMonthlySeries($userId, $from, $to);
         $countrySeries = $this->stats->countryMonthlySeries($country, $from, $to);
 
-        $annualSeries = $this->stats instanceof PublishedStatisticsRepository
-            ? $this->stats->householdAnnualSeries($userId, $from, $to)
-            : $mySeries;
-        $myUsage = $this->annualise($annualSeries);
+        $myUsage = $this->annualise($mySeries);
         $countryUsage = $published ? null : ($this->findCountry($overview['electricity'], $country)['value'] ?? null);
 
         $rateRank  = $myRate !== null ? $this->stats->rateRankInCountry($country, $myRate) : null;
@@ -489,7 +487,7 @@ final class StatisticsService
             'usage_delta_pct'  => self::deltaPct($myUsage, $countryUsage),
             'rate_percentile'  => self::percentile($rateRank),
             'usage_percentile' => self::percentile($usageRank),
-            'monthly'          => $this->composeMonthly($mySeries, $countrySeries, $from, $to),
+            'monthly'          => $this->composeMonthly($mySeries, $countrySeries, $from, $to, compareUsage: !$published),
             'categories'       => $this->composeCategories($country, $activeGrid, $comparableCurrency),
         ];
     }
@@ -690,6 +688,7 @@ final class StatisticsService
         array $country,
         DateTimeImmutable $from,
         DateTimeImmutable $to,
+        bool $compareUsage,
     ): array {
         $out    = [];
         $cursor = $from->modify('first day of this month')->setTime(0, 0, 0);
@@ -703,7 +702,7 @@ final class StatisticsService
                 'month'     => $key,
                 'mine'      => $myValue,
                 'average'   => $avgValue,
-                'delta_pct' => self::deltaPct($myValue, $avgValue),
+                'delta_pct' => $compareUsage ? self::deltaPct($myValue, $avgValue) : null,
             ];
 
             $cursor = $cursor->modify('+1 month');

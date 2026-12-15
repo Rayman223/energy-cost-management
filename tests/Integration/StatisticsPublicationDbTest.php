@@ -89,6 +89,42 @@ final class StatisticsPublicationDbTest extends DatabaseTestCase
         self::assertSame([], $this->statistics('2027-03-05 00:01:00Z')->publishedCountries());
     }
 
+    public function testCountryAndCurrencyCaseDoNotSplitThePublicationCohort(): void
+    {
+        for ($i = 0; $i < 5; $i++) {
+            $id = $this->household($i < 2 ? 'be' : 'BE');
+            $this->grid($id, 0.30, currency: $i < 2 ? 'eur' : 'EUR');
+        }
+
+        self::assertTrue($this->publish('2027-02'));
+        $stats = $this->statistics('2027-02-05 08:00:00Z');
+        $price = $stats->publicOverview()['prices'][0];
+        self::assertSame('BE', $price['country']);
+        self::assertSame('EUR', $price['currency']);
+        self::assertSame(5, $price['households']);
+        self::assertSame(0.30, $this->comparison($stats, $id, 'be')['country_rate']);
+    }
+
+    public function testPersonalChartKeepsOneReadingPerMonthAndOmitsIncomparableDeltas(): void
+    {
+        $personal = $this->household('BE');
+        $repo = new ElectricityReadingRepository($this->pdo(), $personal);
+        $repo->insertIndexes(new DateTimeImmutable('2027-01-05 00:00:00Z'), ['import_t1' => 1000.0]);
+        $repo->insertIndexes(new DateTimeImmutable('2027-02-05 00:00:00Z'), ['import_t1' => 1100.0]);
+        $repo->insertIndexes(new DateTimeImmutable('2027-03-05 00:00:00Z'), ['import_t1' => 1230.0]);
+
+        for ($i = 0; $i < 5; $i++) {
+            $this->readings($this->household('BE'), '2027-02', 120.0);
+        }
+
+        self::assertTrue($this->publish('2027-03'));
+        $stats = $this->statistics('2027-03-05 08:00:00Z');
+        $points = $this->comparison($stats, $personal, 'BE')['monthly'];
+        self::assertSame([null, 100.0, 130.0], array_column($points, 'mine'));
+        self::assertSame([null, 120.0, null], array_column($points, 'average'));
+        self::assertSame([null, null, null], array_column($points, 'delta_pct'));
+    }
+
     public function testCohortUsesLastPublishedMonthAfterAnUnavailablePoint(): void
     {
         $users = [];
@@ -154,7 +190,7 @@ final class StatisticsPublicationDbTest extends DatabaseTestCase
         self::assertNull($myAfter['country_rate']);
         self::assertSame([], $myAfter['categories']);
         self::assertSame([null, null, null], array_column($myAfter['monthly'], 'average'));
-        self::assertSame([120.0, 130.0, null], array_column($myAfter['monthly'], 'mine'));
+        self::assertSame(array_column($myBefore['monthly'], 'mine'), array_column($myAfter['monthly'], 'mine'));
 
         self::assertTrue($this->publish('2027-04'));
         self::assertSame(['FR'], $this->statistics('2027-04-06 00:00:00Z')->publishedCountries());

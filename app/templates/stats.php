@@ -156,6 +156,10 @@ $symbol = \App\Domain\Currency::symbol($currency ?? 'EUR');
     <div class="chart-box">
       <h3><?= $this->te('stats.me_monthly_title') ?></h3>
       <canvas id="monthlyChart" height="240"></canvas>
+      <?php if (array_key_exists('published_at', $overview['window'] ?? [])
+          && array_filter($private['monthly'], static fn (array $point): bool => $point['average'] !== null)): ?>
+      <p class="hint"><?= $this->te('stats.me_monthly_hint') ?></p>
+      <?php endif; ?>
     </div>
     <div class="chart-box">
       <h3><?= $this->te('stats.me_categories_title') ?></h3>
@@ -378,11 +382,17 @@ $symbol = \App\Domain\Currency::symbol($currency ?? 'EUR');
   </div>
   <?php endif; ?>
 
-  <?php if (($overview['spot'] ?? []) !== []): ?>
+  <?php
+  $spot = $overview['spot'] ?? [];
+  if ($spot !== []):
+    $spotFrom = substr(min(array_column($spot, 'first_at')), 0, 10);
+    $spotTo = substr(max(array_column($spot, 'last_at')), 0, 10);
+  ?>
   <div class="chart-grid">
     <div class="chart-box">
       <h3><?= $this->te('stats.spot_title') ?></h3>
       <canvas id="spotChart" height="240"></canvas>
+      <p class="hint"><?= $this->te('stats.spot_window', ['from' => $spotFrom, 'to' => $spotTo]) ?></p>
       <p class="hint"><?= $this->te('stats.spot_hint') ?></p>
     </div>
   </div>

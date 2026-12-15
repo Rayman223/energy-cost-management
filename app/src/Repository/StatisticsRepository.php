@@ -683,50 +683,27 @@ final class StatisticsRepository implements StatisticsRepositoryInterface
 
         return [
             'prices' => $this->fetchAll($this->activeGridRateCte(true) .
-                ' SELECT sample.user_id, up.country, sample.currency, sample.ttc_per_kwh, sample.fixed_year_ttc,'
+                ' SELECT sample.user_id, UPPER(up.country) AS country, UPPER(sample.currency) AS currency, sample.ttc_per_kwh, sample.fixed_year_ttc,'
                 . ' sample.ttc_per_kwh / (1 + sample.vat_rate / 100) AS htva_per_kwh'
                 . ' FROM grid_rate sample' . $contributing . ' AND sample.ttc_per_kwh > 0', $date),
             'categories' => $this->fetchAll($this->activeGridCategoryCte(true) .
-                ' SELECT sample.user_id, up.country, sample.currency, sample.category, sample.ttc_per_kwh'
+                ' SELECT sample.user_id, UPPER(up.country) AS country, UPPER(sample.currency) AS currency, sample.category, sample.ttc_per_kwh'
                 . ' FROM grid_category sample' . $contributing, $date),
             'mix' => $this->fetchAll($this->activeGridCte(true) .
-                " SELECT sample.user_id, up.country, CASE WHEN sample.pricing_mode = 'fixed'"
+                " SELECT sample.user_id, UPPER(up.country) AS country, CASE WHEN sample.pricing_mode = 'fixed'"
                 . " THEN 'fixed' ELSE 'dynamic' END AS pricing_mode"
                 . ' FROM active_grid sample' . $contributing . ' AND sample.rn = 1', $date),
             'usage' => $this->fetchAll($this->monthlyObservationCte() .
-                ' SELECT sample.user_id, up.country, sample.energy, sample.value'
+                ' SELECT sample.user_id, UPPER(up.country) AS country, sample.energy, sample.value'
                 . ' FROM monthly_usage sample' . $contributing, $this->window($from, $to)),
         ];
     }
 
-    /** @return array<string, float> */
-    public function householdMonthlyObservations(int $userId, DateTimeImmutable $from, DateTimeImmutable $to): array
+    private function monthlyObservationCte(): string
     {
-        $rows = $this->fetchAll($this->monthlyObservationCte(personal: true) .
-            ' SELECT month, value FROM monthly_usage ORDER BY month',
-            $this->window($from, $to) + ['uid' => $userId],
-        );
-
-        $series = [];
-        foreach ($rows as $row) {
-            $series[(string) $row['month']] = (float) $row['value'];
-        }
-        return $series;
-    }
-
-    private function monthlyObservationCte(bool $personal = false): string
-    {
-        $utilityReadings = <<<'SQL'
-            UNION ALL
-            SELECT ur.user_id, ur.energy_type, ur.meter_id, ur.reading_at, ur.counter_m3
-            FROM utility_readings ur CROSS JOIN bounds b
-            WHERE ur.reading_at >= b.start_at AND ur.reading_at < b.end_at
-            SQL;
-
         // Seuls les deltas positifs ou stables entre deux relevés du même mois
         // contribuent. Aucun index d'un autre mois n'entre dans ce calcul.
-        return sprintf(
-            <<<'SQL'
+        return <<<'SQL'
             WITH bounds AS (SELECT CAST(:from AS DATETIME) AS start_at, CAST(:to AS DATETIME) AS end_at),
             observations AS (
                 SELECT m.user_id, 'electricity' AS energy, r.id AS series_id,
@@ -737,10 +714,12 @@ final class StatisticsRepository implements StatisticsRepositoryInterface
                 CROSS JOIN bounds b
                 WHERE r.register_key IN ('import_t1', 'import_t2')
                   AND rd.reading_at >= b.start_at AND rd.reading_at < b.end_at
-                  %s
-                %s
+                UNION ALL
+                SELECT ur.user_id, ur.energy_type, ur.meter_id, ur.reading_at, ur.counter_m3
+                FROM utility_readings ur CROSS JOIN bounds b
+                WHERE ur.reading_at >= b.start_at AND ur.reading_at < b.end_at
             ), dated AS (
-                SELECT user_id, energy, series_id, reading_at, value, DATE_FORMAT(reading_at, '%%Y-%%m') AS month
+                SELECT user_id, energy, series_id, reading_at, value, DATE_FORMAT(reading_at, '%Y-%m') AS month
                 FROM observations
             ), deltas AS (
                 SELECT user_id, energy, month, value
@@ -751,10 +730,7 @@ final class StatisticsRepository implements StatisticsRepositoryInterface
                 FROM deltas WHERE delta >= 0
                 GROUP BY user_id, energy, month
             )
-            SQL,
-            $personal ? 'AND m.user_id = :uid' : '',
-            $personal ? '' : $utilityReadings,
-        );
+            SQL;
     }
 
     /** CTE électricité, avec un filtre utilisateur optionnel injecté dans `monthly`. */

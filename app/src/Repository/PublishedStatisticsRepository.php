@@ -145,12 +145,6 @@ final class PublishedStatisticsRepository implements StatisticsRepositoryInterfa
 
     public function householdMonthlySeries(int $userId, DateTimeImmutable $from, DateTimeImmutable $to): array
     {
-        return $this->source->householdMonthlyObservations($userId, $from, $to);
-    }
-
-    /** @return array<string, float> */
-    public function householdAnnualSeries(int $userId, DateTimeImmutable $from, DateTimeImmutable $to): array
-    {
         return $this->source->householdMonthlySeries($userId, $from, $to);
     }
 

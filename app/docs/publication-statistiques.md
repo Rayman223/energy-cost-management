@@ -117,8 +117,10 @@ réduire davantage la couverture.
   la période. Le journal de la tâche est `logs/statistics-publication.log`.
 - Les consommations communautaires sont les moyennes des variations observées
   entre relevés du même mois. Le graphique électrique réutilise le point déjà
-  publié pour chaque mois. Les comparaisons personnelles gardent la fenêtre
-  annuelle pour le coût et la consommation personnels.
+  publié pour chaque mois. La courbe personnelle garde les différences entre
+  relevés successifs, même lorsqu’un seul relevé est saisi par mois. La page
+  indique les deux méthodes de calcul. Le prix de marché affiche sa propre
+  période d’observation.
 - Le tarif privilégie la devise de référence du pays, puis la devise comptant
   le plus de foyers éligibles. Le choix reste figé après publication. Le total
   tarifaire et ses catégories sont masqués ensemble lorsqu’une catégorie compte une cohorte
