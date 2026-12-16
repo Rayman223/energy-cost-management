@@ -1,14 +1,15 @@
-// Libellés i18n lus depuis le data block JSON (#meter-data, non exécutable →
+// Données lues depuis le data block JSON (#meter-data, non exécutable →
 // compatible CSP sans nonce). Voir meter_readings.php / #98.
-const METER_I18N = (() => {
+const METER_DATA = (() => {
   const el = document.getElementById('meter-data');
   if (!el) return {};
   let d;
   try { d = JSON.parse(el.textContent); } catch (e) { return {}; }
   // Fuseau d'affichage/saisie de l'utilisateur, consommé par window.TZ (tz.js).
   if (d && d.timezone) window.APP_TIMEZONE = d.timezone;
-  return (d && d.i18n) || {};
+  return d || {};
 })();
+const METER_I18N = METER_DATA.i18n || {};
 
 window.initTabs?.(document.querySelector('[data-readings-tabs]'));
 
@@ -182,13 +183,20 @@ function markMeterDeclared(prefix) {
 }
 
 function readingAt(prefix) {
-  const date = document.getElementById(`${prefix}-date`)?.value || '';
-  const time = document.getElementById(`${prefix}-time`)?.value || '00:00';
-  // La saisie est une heure murale dans le fuseau de l'utilisateur ; on la
-  // convertit en UTC (fuseau de stockage) avant l'envoi à l'API. `date` reste
-  // en local pour la validation d'affichage.
-  const value = window.TZ ? window.TZ.localInputToDbUtc(date, time) : `${date} ${time}:00`;
-  return { date, value };
+  const dateInput = document.getElementById(`${prefix}-date`);
+  const timeInput = document.getElementById(`${prefix}-time`);
+  const date = dateInput?.value || '';
+  const time = timeInput?.value || '00:00';
+  const hasDefaults = date && timeInput && date === dateInput.defaultValue && timeInput.value === timeInput.defaultValue;
+
+  // L'instant prérempli est connu même si cette heure locale se répète.
+  let at = hasDefaults ? METER_DATA.defaultReadingAtUtc : null;
+  if (!at) {
+    at = window.TZ ? window.TZ.localInputToDbUtc(date, time) : `${date} ${time}:00`;
+  }
+  // L'API lit les dates sans fuseau dans le fuseau PHP. L'historique renvoie
+  // les dates UTC au format de la base, utilisé pour retrouver le relevé.
+  return { date, at, timestamp: at.replace(' ', 'T') + 'Z' };
 }
 
 // Formate un index de compteur (m³ ou kWh) : 3 décimales, séparateur de milliers.
@@ -380,7 +388,7 @@ const loadElectricityHistory = (page) =>
 
 async function submitUtility(prefix, action) {
   const btn = document.getElementById(`${prefix}-btn`);
-  const { date, value: at } = readingAt(prefix);
+  const { date, at, timestamp } = readingAt(prefix);
   const value = parseFloat(document.getElementById(`${prefix}-value`)?.value || '');
   const feedbackId = `${prefix}-feedback`;
 
@@ -397,7 +405,7 @@ async function submitUtility(prefix, action) {
     const res = await fetch(`api?action=${action}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ counter_m3: value, reading_at: at, meter_id: meterTarget(prefix) }),
+      body: JSON.stringify({ counter_m3: value, reading_at: timestamp, meter_id: meterTarget(prefix) }),
     });
     const data = await res.json();
     if (data.ok) {
@@ -420,8 +428,8 @@ async function submitUtility(prefix, action) {
 
 async function submitElectricity() {
   const btn = document.getElementById('electricity-btn');
-  const { date, value: at } = readingAt('electricity');
-  const payload = { reading_at: at, meter_id: meterTarget('electricity') };
+  const { date, at, timestamp } = readingAt('electricity');
+  const payload = { reading_at: timestamp, meter_id: meterTarget('electricity') };
   let hasValue = false;
   let invalid = false;
 
@@ -518,8 +526,8 @@ function renderBatteryReadings(tbodyId, rows, emptyLabel) {
 
 async function submitBattery() {
   const btn = document.getElementById('battery-btn');
-  const { date, value: at } = readingAt('battery');
-  const payload = { reading_at: at, battery_id: batteryTarget() };
+  const { date, at, timestamp } = readingAt('battery');
+  const payload = { reading_at: timestamp, battery_id: batteryTarget() };
   let hasValue = false;
   let invalid = false;
 

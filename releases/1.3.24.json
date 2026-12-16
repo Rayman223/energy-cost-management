@@ -3,7 +3,7 @@
   "announcements": {
     "en": {
       "title": "Version 1.3.24",
-      "content": "**Security and reliability**\n- Require the JSON media type for browser API writes and preserve compatibility for authenticated ingestion agents.\n- Honor the selected battery in history requests and retain account preferences when rendering the battery page after a save.\n\n**Tests and documentation**\n- Add a repeatable HTTPS test deployment with a local identity provider and disposable accounts. Verify that refused mutations preserve stored data and cover ingestion token scope, web form protections and session cookies. Document the verification matrix and the API request requirements."
+      "content": "**Maintenance**\n- Document how tariff-period totals are rounded before they are added together and how VAT balances with the rounded totals before and after tax. Add reproducible PHPUnit reference cases for rounding across tariff periods, negative spot prices, mid-month contract switches, historical VAT rates, missing readings or spot prices, zero consumption, and a synthetic invoice rounding difference. Link the audit record to these cases and describe which data, including standard load profiles for monthly indexed tariffs, to retain for anonymized invoice comparisons."
     }
   }
 }

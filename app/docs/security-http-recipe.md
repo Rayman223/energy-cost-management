@@ -1,6 +1,6 @@
 # Recette d’isolation des comptes et des protections HTTP
 
-Contrôles de l’[issue #170](https://github.com/Rayman223/energy-cost-management/issues/170), réalisés pour la version 1.3.24 sur une recette locale FrankenPHP 1.13.6, PHP 8.4.28 et MariaDB 11.8.9. Le proxy de recette termine TLS et appelle le backend en HTTP. Les deux comptes membres et le compte administrateur sont provisionnés avec un fournisseur OIDC local créé par le test. Le périmètre couvre cette topologie de recette.
+Contrôles de l’[issue #170](https://github.com/Rayman223/energy-cost-management/issues/170), réalisés sur une recette locale FrankenPHP 1.13.6, PHP 8.4.28 et MariaDB 11.8.9. Le proxy de recette termine TLS et appelle le backend en HTTP. Les deux comptes membres et le compte administrateur sont provisionnés avec un fournisseur OIDC local créé par le test. Le périmètre couvre cette topologie de recette.
 
 ## Matrice des contrôles
 
