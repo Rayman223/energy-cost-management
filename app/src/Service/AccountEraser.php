@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use App\Repository\StatisticsPublicationRepository;
 use PDO;
 
 /**
@@ -28,6 +29,8 @@ final class AccountEraser
     {
         $this->pdo->beginTransaction();
         try {
+            (new StatisticsPublicationRepository($this->pdo))->suppressFor($userId);
+
             // Sans FK cascade vers users → suppression explicite.
             $this->delete('DELETE FROM tariff_grids WHERE user_id = :uid', $userId);
 

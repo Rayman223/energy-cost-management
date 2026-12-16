@@ -206,7 +206,7 @@ final class UserRepository implements UserRepositoryInterface
                 supplier_markup_per_kwh = VALUES(supplier_markup_per_kwh), locale = VALUES(locale),
                 stats_opt_out = VALUES(stats_opt_out)'
         );
-        $stmt->execute([
+        $params = [
             'uid'           => $userId,
             'country'       => $profile->country,
             'tz'            => $profile->timezone,
@@ -215,7 +215,17 @@ final class UserRepository implements UserRepositoryInterface
             'markup'        => $supplierMarkupPerKwh,
             'locale'        => $profile->locale,
             'stats_opt_out' => (int) $profile->statsOptOut,
-        ]);
+        ];
+        if (!$profile->statsOptOut) {
+            $stmt->execute($params);
+            return;
+        }
+
+        $publications = new StatisticsPublicationRepository($this->pdo);
+        $publications->atomically(static function () use ($publications, $userId, $stmt, $params): void {
+            $publications->suppressFor($userId);
+            $stmt->execute($params);
+        });
     }
 
     public function touchLastLogin(int $userId): void
@@ -283,9 +293,17 @@ final class UserRepository implements UserRepositoryInterface
         }
 
         $stmt = $this->pdo->prepare('UPDATE users SET status = :status WHERE id = :id');
-        $stmt->execute(['status' => $status, 'id' => $userId]);
+        if ($status === 'active') {
+            $stmt->execute(['status' => $status, 'id' => $userId]);
+            return $stmt->rowCount() > 0;
+        }
 
-        return $stmt->rowCount() > 0;
+        $publications = new StatisticsPublicationRepository($this->pdo);
+        return $publications->atomically(static function () use ($publications, $stmt, $userId, $status): bool {
+            $publications->suppressFor($userId);
+            $stmt->execute(['status' => $status, 'id' => $userId]);
+            return $stmt->rowCount() > 0;
+        });
     }
 
     public function getProfile(int $userId): ?UserProfile
