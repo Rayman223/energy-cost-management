@@ -47,8 +47,6 @@ try {
     $config = require __DIR__ . '/../bootstrap.php';
     SecurityHeaders::send();
 
-    $request = Request::fromGlobals();
-
     // Les jetons Bearer sont vérifiés en base avant le dispatch.
     $stage = 'api/database';
     $pdo = (new Database($config['database']))->pdo();
@@ -86,6 +84,15 @@ try {
     } else {
         AuthGuard::protect($config, true);
         $userId = UserContext::currentWebUserId($pdo, $config);
+    }
+
+    $request = Request::fromGlobals($viaToken);
+    if (!$viaToken
+        && $request->method() === 'POST'
+        && !Request::isJsonContentType((string) ($_SERVER['CONTENT_TYPE'] ?? ''))
+    ) {
+        JsonResponse::error('Content-Type must be application/json', 415)->send();
+        return;
     }
 
     // ── Wiring des repositories scopés ──────────────────────────────────────────

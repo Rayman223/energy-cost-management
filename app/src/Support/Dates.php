@@ -51,6 +51,12 @@ final class Dates
         return new DateTimeImmutable('now', self::utc());
     }
 
+    /** Instant courant dans le fuseau demandé, avec repli sur UTC. */
+    public static function nowIn(string $timezone): DateTimeImmutable
+    {
+        return new DateTimeImmutable('now', self::zone($timezone));
+    }
+
     /**
      * Mois calendaire courant, lu en UTC : la source de vérité unique du « quel
      * mois sommes-nous » (#21).
@@ -95,7 +101,7 @@ final class Dates
      */
     public static function todayIn(string $timezone): DateTimeImmutable
     {
-        $localDay = (new DateTimeImmutable('now', self::zone($timezone)))->format('Y-m-d');
+        $localDay = self::nowIn($timezone)->format('Y-m-d');
 
         return new DateTimeImmutable($localDay . ' 00:00:00', self::utc());
     }
