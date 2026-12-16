@@ -143,3 +143,113 @@ Les mesures SQL et web ci-dessus servent de références pour comparer toute
 optimisation sur un périmètre et avec un protocole comparables. Les vérifications
 qui nécessitent un déploiement de recette, l’instance exploitée ou des données
 de terrain sont rattachées aux issues de suivi.
+
+## Suivi web #173 du 16 décembre 2026
+
+Les contrôles publics ont porté sur `https://energy-cost.eu`, à la révision
+`103967407b2f0fd80d5cadca5e0a8cc4db6ad880` indiquée par
+`X-Energy-Cost-Revision`.
+
+### Guide kWh à froid et à chaud
+
+Chromium 156.0.8078.79 sous Linux, en mode headless, a ouvert
+`/guides/kwh-price?lang=fr` trois fois à froid puis à chaud pour chaque
+fenêtre de test, sans bridage CPU ni réseau. La fenêtre mobile utilise
+l’émulation d’écran à un facteur d’échelle de 1 et de saisie tactile sur le
+même ordinateur. Avant chaque paire, vider le cache HTTP avec
+`Network.clearBrowserCache`. Entre les deux visites, revenir à une page
+blanche et rouvrir le guide sans vider le cache.
+
+Installer les observateurs `PerformanceObserver` avant la navigation.
+Attendre cinq secondes après le chargement, faire défiler jusqu’au bouton
+« Essayer avec l’exemple », puis le cliquer sur ordinateur ou le toucher
+en mode mobile. Contrôler que le résultat affiche 0,303 €/kWh TTC et
+relever les mesures deux secondes après l’activation.
+
+| Fenêtre | Cache | LCP en ms | CLS | Latences observées en ms (3 visites) | Transfert estimé des assets en octets | Plus longue durée d’un asset en ms |
+| --- | --- | ---: | ---: | --- | ---: | ---: |
+| 1 440 × 900 | Froid | 136 (92 à 220) | 0,0408 (0,0147 à 0,0457) | 24, 24, 24 | 39 064 | 53,0 (44,8 à 63,5) |
+| 1 440 × 900 | Chaud | 76 (72 à 96) | 0,0408 à chaque visite | 24, 16, non mesurée | 0 | 21,2 (17,4 à 24,4) |
+| 390 × 844 | Froid | 128 (116 à 172) | 0 | 32, 24, 24 | 39 064 | 33,8 (31,4 à 96,8) |
+| 390 × 844 | Chaud | 100 (80 à 116) | 0 | 24, 32, 32 | 0 | 13,1 (12,2 à 13,8) |
+
+Les valeurs agrégées donnent la médiane. Les bornes indiquent le minimum
+et le maximum quand ils diffèrent.
+Le LCP reprend le dernier `startTime` observé pour
+`largest-contentful-paint`. Pour le CLS, ignorer les entrées `layout-shift`
+avec `hadRecentInput`, regrouper les autres avec moins d’une seconde entre
+deux entrées et moins de cinq secondes depuis le début de la fenêtre, puis
+retenir la somme maximale. Pour chaque activation, retenir la durée maximale des événements
+ayant le même `interactionId`. Le seuil d’Event Timing est de 16 ms. Sur
+une visite à chaud, le navigateur comptait bien l’interaction sans exposer
+d’entrée au seuil choisi. Ces latences décrivent une activation du
+calculateur par visite. [Méthode CLS](https://web.dev/articles/cls) ·
+[Méthode INP](https://web.dev/articles/inp)
+
+Les onze ressources de même origine sous `/assets/` sont présentes à
+chaque visite. Le transfert estimé additionne les valeurs de `transferSize`.
+À froid, les corps de réponse encodés totalisent 35 764 octets. Chromium
+ajoute un forfait de 300 octets par réponse pour représenter ses en-têtes,
+soit 39 064 octets estimés. La durée par ressource est
+`responseEnd - startTime`, y compris quand le cache sert la réponse.
+Les onze ressources ont été servies depuis le cache à chaque visite à chaud.
+[Définition de transferSize](https://w3c.github.io/resource-timing/#dom-performanceresourcetiming-transfersize)
+
+| Ressource sous `/assets/` | Octets estimés à froid | Ordinateur froid / chaud en ms | Mobile froid / chaud en ms |
+| --- | ---: | ---: | ---: |
+| `css/guides.css` | 1 417 | 33,4 / 5,7 | 16,4 / 6,0 |
+| `css/header-nav.css` | 1 862 | 16,5 / 4,5 | 15,4 / 3,8 |
+| `css/lang-switcher.css` | 1 339 | 22,5 / 5,8 | 15,9 / 5,9 |
+| `css/legal.css` | 701 | 20,4 / 5,6 | 15,7 / 5,2 |
+| `css/page-standalone.css` | 609 | 21,3 / 4,8 | 14,5 / 4,9 |
+| `css/tokens.css` | 2 288 | 15,9 / 4,3 | 13,6 / 3,7 |
+| `img/icon-192.png` | 26 606 | 16,6 / 1,1 | 15,8 / 1,3 |
+| `js/kwh-calculator.js` | 1 565 | 52,7 / 21,2 | 33,5 / 13,1 |
+| `js/lang-switcher.js` | 815 | 48,1 / 16,0 | 33,8 / 11,1 |
+| `js/theme-init.js` | 725 | 32,7 / 3,5 | 18,1 / 5,0 |
+| `js/theme.js` | 1 137 | 53,0 / 15,2 | 32,5 / 10,8 |
+
+Les durées par ressource sont les médianes de trois visites. Hors
+`/assets/`, le manifeste et la feuille de style de `fonts.googleapis.com`
+affichent un `transferSize` respectif de 559 et 997 octets à froid, puis
+zéro à chaud.
+Leurs durées médianes à froid et à chaud étaient de 48,5 et 1,0 ms sur
+ordinateur, de 42,1 et 1,5 ms sur mobile pour le manifeste, et de 33,5 et
+3,5 ms sur ordinateur, de 32,7 et 3,4 ms sur mobile pour la feuille de style.
+
+L’API PageSpeed Insights a renvoyé HTTP 429 (quota journalier) pour le guide
+et pour l’origine, sur les deux profils. Les p75 de terrain du LCP, du CLS et
+de l’INP restent indisponibles pour ce relevé. La matrice du tableau de bord
+authentifié reste à exécuter avec un compte de test.
+
+### Référencement en production
+
+- L’accueil et le guide ont renvoyé HTTP 200 pour chacune des variantes FR,
+  NL, EN et DE. Chacune déclare son propre canonique et le même ensemble
+  de liens `hreflang` réciproques. `x-default` pointe sur l’URL sans
+  paramètre, qui sert le français à un visiteur anonyme sans préférence.
+- `robots.txt` annonce `https://energy-cost.eu/sitemap.xml`. Le sitemap
+  XML contient 44 URL HTTPS distinctes du domaine, dont les quatre variantes
+  de l’accueil et du guide. Chacune répond HTTP 200, déclare son propre
+  canonique et ne comporte pas de directive `noindex`. Les routes privées
+  sont absentes du sitemap.
+- En visite anonyme, le compte, les relevés, les compteurs, les tarifs,
+  les régularisations, les acomptes et les batteries redirigent en HTTP 302
+  vers `/login` en préservant la destination. La connexion répond HTTP 200
+  avec `<meta name="robots" content="noindex, follow">`. Le `Disallow`
+  sur `/login` empêche les robots qui le respectent de lire ce `noindex`.
+  La vérification du HTML authentifié des relevés et du tableau de bord à
+  la racine reste à faire.
+  [Conditions d’application de noindex](https://developers.google.com/search/docs/crawling-indexing/block-indexing)
+
+### Parcours clavier et lecteur d’écran
+
+Parcours sur Firefox 153.7.0esr et Orca 48.1 sous Linux, à partir de
+tabulations et activations au clavier et du journal de sortie vocale d’Orca.
+
+| Parcours | Comportement observé ou contrôle restant |
+| --- | --- |
+| Guide kWh | Orca annonce les libellés, le caractère obligatoire des champs et l’instruction de format. Entrée sur « Essayer avec l’exemple » déclenche l’annonce du résultat, et Tab atteint le lien vers l’application. Après avoir vidé la consommation et relancé le calcul, le focus revient au champ et Orca annonce la consigne de correction. Avant toute validation, Orca annonce déjà les champs obligatoires vides comme des saisies non valables. Vérifier si cette annonce peut être différée jusqu’à la première validation. |
+| Connexion | La tabulation atteint « Mémoriser la connexion » puis les boutons des fournisseurs. Orca annonce les deux états de la case lorsqu’on la bascule avec Espace et lit les noms des boutons Google et Discord. Entrée sur Google ouvre l’écran du fournisseur, où Orca annonce le champ d’identification. Le retour après authentification reste à vérifier. |
+| Relevés | En attente d’un compte de test. Vérifier les libellés, les retours du formulaire et la lecture de l’historique, y compris la pagination. |
+| Tableau de bord | En attente d’un compte de test. Vérifier les commandes de changement de période, la conservation du focus et l’annonce des résultats et graphiques. |
