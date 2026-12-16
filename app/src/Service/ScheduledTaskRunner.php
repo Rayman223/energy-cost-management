@@ -20,7 +20,7 @@ final class ScheduledTaskRunner
         $deadline = microtime(true) + $timeout;
         $locks = [];
         try {
-            foreach (['dynamic-prices', 'load-profiles'] as $job) {
+            foreach (['dynamic-prices', 'load-profiles', 'statistics-publication'] as $job) {
                 $lock = fopen($this->root . '/var/scheduler/' . $job . '.lock', 'c');
                 if ($lock === false) {
                     throw new RuntimeException('Cannot open task lock');
@@ -52,6 +52,7 @@ final class ScheduledTaskRunner
         $script = match ($job) {
             'dynamic-prices' => 'cron_dynamic_prices.php',
             'load-profiles' => 'cron_load_profile_check.php',
+            'statistics-publication' => 'cron_statistics_publication.php',
             default => throw new RuntimeException('Unknown scheduled task'),
         };
         $backfill = $arguments !== [];
@@ -97,7 +98,7 @@ final class ScheduledTaskRunner
                 if ($log !== null && @file_put_contents($log, $logHeader . "\n" . $output, FILE_APPEND) === false) {
                     fwrite(STDERR, "Task log unavailable; task result and notifications retained.\n");
                 }
-                if ($backfill || $status === self::EXIT_SKIPPED) {
+                if ($backfill || $status === self::EXIT_SKIPPED || $job === 'statistics-publication') {
                     return $status;
                 }
                 $missing = [];

@@ -6,6 +6,7 @@ The fixture creates accounts and readings. Use a fresh recipe database for each 
 import argparse
 from copy import copy
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from http.cookiejar import CookieJar
 import json
 from pathlib import Path
@@ -96,7 +97,9 @@ def login(browser, issuer, subject, remember=False):
     assert redirect["Location"].startswith(issuer + "/authorize?")
     authorize, _ = browser.request(redirect["Location"], 302, headers={"X-Recipe-Subject": subject})
     assert authorize["Location"].startswith(browser.origin + "/auth/login?")
+    callback_started = int(datetime.now(timezone.utc).timestamp())
     callback, _ = browser.request(authorize["Location"], 302)
+    callback_finished = int(datetime.now(timezone.utc).timestamp())
     cookie_names = {cookie.name for cookie in browser.cookies}
     assert "PHPSESSID" in cookie_names
     assert ("energy_remember_login" in cookie_names) == remember
@@ -104,7 +107,10 @@ def login(browser, issuer, subject, remember=False):
         remembered = cookie_attributes(callback, "energy_remember_login")
         assert {"secure", "httponly", "samesite", "expires"}.issubset(remembered)
         assert remembered["samesite"].lower() == "lax" and remembered["path"] == "/"
-        assert int(remembered["max-age"]) == 30 * 24 * 60 * 60
+        lifetime = 30 * 24 * 60 * 60
+        expires = int(parsedate_to_datetime(remembered["expires"]).timestamp())
+        assert callback_started + lifetime <= expires <= callback_finished + lifetime
+        assert expires - callback_finished <= int(remembered["max-age"]) <= lifetime
     assert browser.export()["user"]["oidc_sub"] == subject
 
 
@@ -144,13 +150,17 @@ def check_bearer(machine, member, peer, own, other, start):
             ])
 
     before = (member.export(), peer.export())
-    for export, fixture in zip(before, (own, other)):
-        assert len(export["meter_readings"]) == 3
-        assert {row["meter_id"] for row in export["utility_readings"]} == {
-            fixture["meters"]["gas"], fixture["meters"]["water"],
-        }
-        assert len(export["utility_readings"]) == 6 and len(export["battery_readings"]) == 3
-        assert {row["battery_id"] for row in export["battery_readings"]} == {fixture["battery"]}
+    for export, fixture, base in zip(before, (own, other), (10, 100)):
+        expected = [base, base + 1, base + 2]
+        assert [row["meter_id"] for row in export["meter_readings"]] == [fixture["meters"]["electricity"]] * 3
+        assert [float(row["index_value"]) for row in export["meter_readings"]] == expected
+        assert len(export["utility_readings"]) == 6
+        for energy in ("gas", "water"):
+            rows = [row for row in export["utility_readings"] if row["energy_type"] == energy]
+            assert [row["meter_id"] for row in rows] == [fixture["meters"][energy]] * 3
+            assert [float(row["counter_m3"]) for row in rows] == expected
+        assert [row["battery_id"] for row in export["battery_readings"]] == [fixture["battery"]] * 3
+        assert [float(row["charge_index_kwh"]) for row in export["battery_readings"]] == expected
 
     bearer = {"Authorization": "Bearer " + own["token"]["token"], "Content-Type": "application/json"}
     machine.request("/account", 302, headers=bearer)
@@ -189,16 +199,23 @@ def check_bearer(machine, member, peer, own, other, start):
 
 
 def check_readings(member, peer, own, other, start):
+    before = (member.export(), peer.export())
     for energy in ENERGIES:
         action = f"{energy}_history"
         assert member.api(action, query=selector(own, energy))["total"] == 3, energy
         assert member.api(action, 422, query=selector(other, energy))["ok"] is False, energy
         payload = reading(energy, start + timedelta(days=3), 15, manual=True)
         assert member.post(f"{energy}_entry", {**selector(other, energy), **payload}, 422)["ok"] is False
+    assert (member.export(), peer.export()) == before
+
+    for energy in ENERGIES:
+        action = f"{energy}_history"
+        payload = reading(energy, start + timedelta(days=3), 15, manual=True)
         assert member.post(f"{energy}_entry", {**selector(own, energy), **payload})["ok"] is True
         assert member.api(action, query=selector(own, energy))["total"] == 4, energy
 
     exports = (member.export(), peer.export())
+    assert exports[1] == before[1]
     for energy in ENERGIES:
         if energy == "electricity":
             target = {"reading_at": start.isoformat()}
@@ -272,6 +289,7 @@ def check_forms(member, peer, admin, own, other):
         _, page = member.form(path, {"_csrf": csrf, **member_fields[path], **target})
         assert error in page, path
     assert (member.export(), peer.export()) == stable
+    assert b"Recipe invoice note" not in member.request("/reconciliation", 200)[1]
 
     for path, fields in member_fields.items():
         _, page = member.form(path, {"_csrf": csrf, **fields})
@@ -300,28 +318,32 @@ def check_session_api(member):
 
 
 def check_bulk_deletions(member, peer, own, other):
-    peer_before = peer.export()
-    for action, energy in (
+    before = (member.export(), peer.export())
+    bulk_actions = (
         ("delete_gas_all", "gas"),
         ("delete_water_all", "water"),
         ("delete_electricity_all", "electricity"),
         ("delete_battery_readings_all", "battery"),
-    ):
+    )
+    for action, energy in bulk_actions:
         assert member.post(action, selector(other, energy), 422)["ok"] is False
+    assert member.post("delete_electricity_meter", selector(other, "electricity"), 422)["ok"] is False
+    assert (member.export(), peer.export()) == before
+
+    for action, energy in bulk_actions:
         assert member.post(action, selector(own, energy))["deleted"] > 0
         assert member.api(f"{energy}_history", query=selector(own, energy))["total"] == 0
 
-    assert member.post("delete_electricity_meter", selector(other, "electricity"), 422)["ok"] is False
     assert member.post("delete_electricity_meter", selector(own, "electricity"))["deleted"] == 1
     assert own["meters"]["electricity"] not in {row["id"] for row in member.export()["meters"]}
-    assert peer.export() == peer_before
+    assert peer.export() == before[1]
 
 
 def check_remembered(member, separate_browser):
-    remembered = next(cookie for cookie in member.cookies if cookie.name == "energy_remember_login")
-    separate_browser.cookies.set_cookie(copy(remembered))
     member.cookies.clear("127.0.0.1", "/", "PHPSESSID")
     assert member.export()["user"]["oidc_sub"] == "recipe-a"
+    remembered = next(cookie for cookie in member.cookies if cookie.name == "energy_remember_login")
+    separate_browser.cookies.set_cookie(copy(remembered))
     headers, _ = member.form("/auth/logout", {"_csrf": member.csrf()}, 303)
     attributes = cookie_attributes(headers, "energy_remember_login")
     assert attributes["max-age"] == "0"
@@ -337,6 +359,8 @@ def main():
     parser.add_argument("--oidc-port", default=18091, type=int)
     parser.add_argument("--ca-cert", required=True, type=Path)
     args = parser.parse_args()
+    if not __debug__:
+        parser.error("The recipe requires Python assertions. Remove -O or PYTHONOPTIMIZE.")
     for origin, scheme in (
         (args.origin, "https"), (args.http_origin, "http"), (args.backend_origin, "http"),
     ):
@@ -344,9 +368,6 @@ def main():
         if url.scheme != scheme or url.hostname != "127.0.0.1" or url.path or url.query:
             parser.error("Use an isolated origin on 127.0.0.1.")
 
-    fixture = json.loads(subprocess.check_output(
-        ["php", Path(__file__).with_name("security_fixture.php")],
-    ))
     context = ssl.create_default_context(cafile=args.ca_cert)
     member, peer, admin, machine = [Browser(args.origin, context) for _ in range(4)]
     headers, _ = machine.request(args.http_origin + "/login", 308)
@@ -359,6 +380,9 @@ def main():
 
     start = datetime.now(timezone.utc).replace(hour=10, minute=0, second=0, microsecond=0) - timedelta(days=10)
     with provider(args.oidc_port, args.origin + "/auth/login") as issuer:
+        fixture = json.loads(subprocess.check_output(
+            ["php", Path(__file__).with_name("security_fixture.php")],
+        ))
         login(admin, issuer, "recipe-admin")
         login(member, issuer, "recipe-a", remember=True)
         login(peer, issuer, "recipe-b")

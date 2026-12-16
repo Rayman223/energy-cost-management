@@ -65,9 +65,9 @@ final class StatsCountryFilterTest extends TestCase
         ];
     }
 
-    private function render(string $requestedCountry): string
+    private function render(string $requestedCountry, ?StatisticsService $stats = null): string
     {
-        $stats = $this->service();
+        $stats ??= $this->service();
         $view  = ViewFactory::create(\dirname(__DIR__, 3) . '/app/templates', 'fr');
 
         return $view->render('stats', [
@@ -126,10 +126,10 @@ final class StatsCountryFilterTest extends TestCase
 
     public function testAnUnpublishedCountryFallsBackToTheOverallViewWithAnExplanation(): void
     {
-        // Pays valide, mais sous le seuil d'anonymat : pas de fiche.
+        // Pays valide sans chiffres publiés pour la période.
         $html = $this->render('DE');
 
-        self::assertStringContainsString("pas encore assez de foyers contributeurs", $html);
+        self::assertStringContainsString('Aucun chiffre publié pour ce pays sur la période.', $html);
         self::assertStringNotContainsString('<option value="DE" selected', $html);
         // La page reste utile : le récapitulatif global est toujours là.
         self::assertStringContainsString('Tous pays confondus', $html);
@@ -166,6 +166,23 @@ final class StatsCountryFilterTest extends TestCase
 
         self::assertNotNull($detail);
         self::assertTrue($detail['is_other']);
+    }
+
+    public function testSpotChartShowsItsObservationDatesWithoutACommunityPublication(): void
+    {
+        $repo = new FakeStatisticsRepository();
+        $repo->spot = [[
+            'zone' => 'BE',
+            'resolution_min' => 60,
+            'avg_price' => 0.09,
+            'points' => 24,
+            'first_at' => '2026-03-08 02:00:00',
+            'last_at' => '2026-11-29 17:00:00',
+        ]];
+
+        $html = $this->render('', new StatisticsService($repo));
+        self::assertStringContainsString('id="spotChart"', $html);
+        self::assertStringContainsString('du 2026-03-08 au 2026-11-29', $html);
     }
 
     public function testEmptyCorpusShowsNoSelectorAtAll(): void
