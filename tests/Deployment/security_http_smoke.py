@@ -241,7 +241,7 @@ def check_forms(member, peer, admin, own, other):
     assert "recipe-a tariff" in tariff_names and "recipe-b tariff" not in tariff_names
 
     member_fields = {
-        "/account": {"action": "save_profile", "country": "FR", "timezone": "UTC", "currency": "EUR"},
+        "/account": {"action": "save_profile", "country": "FR", "timezone": "Europe/Paris", "currency": "EUR"},
         "/meters": {"action": "save", "meter_id": own["meters"]["gas"], "label": "Recipe gas updated"},
         "/batteries": {"action": "save", "battery_id": own["battery"], "brand": "Recipe",
                        "model": "Recipe battery updated", "commissioned_on": "2025-01-01",
@@ -274,7 +274,9 @@ def check_forms(member, peer, admin, own, other):
     assert (member.export(), peer.export()) == stable
 
     for path, fields in member_fields.items():
-        member.form(path, {"_csrf": csrf, **fields})
+        _, page = member.form(path, {"_csrf": csrf, **fields})
+        if path == "/batteries":
+            assert b'data-timezone="Europe/Paris"' in page
     member.form("/support/visibility", {"_csrf": csrf, "public_opt_in": "1"}, 303)
     result = member.export()
     assert result["profile"]["country"] == "FR"
