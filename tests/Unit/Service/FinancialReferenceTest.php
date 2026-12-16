@@ -100,6 +100,23 @@ final class FinancialReferenceTest extends TestCase
         ];
     }
 
+    public function testMonthlyTotalSumsAmountsRoundedForEachTariffPeriod(): void
+    {
+        $result = $this->service(
+            $this->readings(10.0),
+            [
+                $this->grid(1, self::START, self::SWITCH, 'fixed', 21.0, 0.127),
+                $this->grid(2, self::SWITCH, self::END, 'fixed', 21.0, 0.127),
+            ],
+        )->estimateMonthElectricity(2026, 6);
+
+        // Le prorata donne 5 kWh par grille, soit 0,635 € TTC et 0,52479… € HTVA bruts.
+        // Arrondir les sommes brutes au mois donnerait 1,27 € TTC et 1,05 € HTVA.
+        self::assertTrue($result['available']);
+        self::assertSame([0.64, 0.64], array_column($result['tariff_segments'], 'total'));
+        $this->assertAmounts($result['cost'], 1.28, 1.04, 0.24, 21.0);
+    }
+
     public function testMissingSpotPricesPreserveTheSupplierEstimate(): void
     {
         $readings = $this->readings(10.0, [

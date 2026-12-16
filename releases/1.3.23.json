@@ -3,7 +3,7 @@
   "announcements": {
     "en": {
       "title": "Version 1.3.23",
-      "content": "**Maintenance**\n- Document how tariff-period totals are rounded and how VAT is reconciled with the rounded totals before and after tax. Add reproducible PHPUnit reference cases for negative spot prices, mid-month contract switches, historical VAT rates, missing readings or spot prices, zero consumption, and a synthetic invoice rounding difference. Link the audit record to these cases and describe how to compare estimates with anonymized invoices."
+      "content": "**Maintenance**\n- Document how tariff-period totals are rounded before they are added together and how VAT balances with the rounded totals before and after tax. Add reproducible PHPUnit reference cases for rounding across tariff periods, negative spot prices, mid-month contract switches, historical VAT rates, missing readings or spot prices, zero consumption, and a synthetic invoice rounding difference. Link the audit record to these cases and describe which data, including standard load profiles for monthly indexed tariffs, to retain for anonymized invoice comparisons."
     }
   }
 }
