@@ -30,7 +30,7 @@ while IFS= read -r item; do
             args+=(-l "${url%/}/admin/load-profiles")
         fi
     elif [[ "$job" == dynamic-price-freshness ]]; then
-        args+=(-s "Fraîcheur des prix Energy Cost" -d "Prix incomplets ou contrôle indisponible." -i alert
+        args+=(-s "Fraîcheur des prix Energy Cost" -d "Un contrôle a détecté des prix incomplets ou a échoué." -i alert
             -m "Zones et couverture : $root/data/logs/$job.log")
     else
         args+=(-s "Tâche Energy Cost en échec" -d "$job : consulter le journal privé." -i alert -m "Journal : $root/data/logs/$job.log")

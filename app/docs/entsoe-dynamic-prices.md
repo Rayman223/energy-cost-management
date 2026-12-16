@@ -523,10 +523,12 @@ pas.
 **18 h 45** dans le fuseau `EC_SCHEDULER_TZ`, après le rattrapage de 18 h 30.
 Le contrôle Unraid s’exécute à la minute 45 de chaque heure. Avant l’échéance,
 il contrôle la journée en cours. À partir de l’échéance, il contrôle celle du
-lendemain. Il compare les intervalles en base aux deux minuits de la journée
-locale, y compris au changement d’heure. Le journal donne le nombre de
+lendemain. Les bornes de livraison suivent le calendrier du marché CET/CEST,
+y compris lorsque le scheduler tourne en UTC. Le journal donne le nombre de
 secondes manquantes pour chaque zone, y compris lorsque des prix plus récents
-sont déjà présents après un trou. Voir la [recette Unraid](unraid-containers.md#exercice-de-fraîcheur-des-prix).
+sont déjà présents après un trou.
+[Fuseau des réponses ENTSO-E](https://transparencyplatform.zendesk.com/hc/en-us/articles/12786431986964-Response-Time-Zone)
+· [Exercice Unraid](unraid-containers.md#exercice-de-fraîcheur-des-prix).
 
 ---
 

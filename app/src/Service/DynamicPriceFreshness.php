@@ -10,22 +10,21 @@ use DateTimeImmutable;
 final class DynamicPriceFreshness
 {
     public const CHECK_MINUTE = 45;
+    public const DELIVERY_TIMEZONE = 'Europe/Brussels';
     private const DEADLINE_HOUR = 18;
 
     /**
      * La dernière journée de livraison dont l'échéance est passée.
-     * $now doit porter le fuseau du scheduler.
+     * L'échéance suit le fuseau de `$now` (scheduler), la livraison suit CET/CEST.
      *
      * @return array{DateTimeImmutable, DateTimeImmutable}
      */
     public static function dueWindow(DateTimeImmutable $now): array
     {
         $day = $now >= $now->setTime(self::DEADLINE_HOUR, self::CHECK_MINUTE) ? $now->modify('+1 day') : $now;
-        $timezone = $day->getTimezone()->getName();
-
         return [
-            Dates::startOfDayIn($day->format('Y-m-d'), $timezone),
-            Dates::startOfDayIn($day->modify('+1 day')->format('Y-m-d'), $timezone),
+            Dates::startOfDayIn($day->format('Y-m-d'), self::DELIVERY_TIMEZONE),
+            Dates::startOfDayIn($day->modify('+1 day')->format('Y-m-d'), self::DELIVERY_TIMEZONE),
         ];
     }
 

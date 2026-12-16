@@ -259,8 +259,10 @@ le conteneur, valide les données et appelle le programme Unraid de notification
 avec des arguments fixes. Un échec garde l’alerte en attente. Comme pour tout envoi
 externe, un arrêt entre l’envoi et l’accusé peut occasionner un doublon.
 Mettre à jour le checkout hôte du relais avant de déployer une image qui contient
-le contrôle de fraîcheur. L’alerte de fraîcheur se répète après un rétablissement
-suivi d’un nouvel incident. Le journal privé détaille les zones touchées.
+le contrôle de fraîcheur. Le relais conserve l’alerte jusqu’à l’accusé de
+réception, même si les prix sont rétablis entre-temps. Un nouvel incident après
+le rétablissement et l’accusé de réception déclenche une nouvelle alerte. Le
+journal privé détaille les zones touchées.
 
 Pour le démarrage, installer d’abord la [PR Battle-conquest #1104](https://github.com/Battle-Conquest/Battle-Conquest/pull/1104),
 qui supprime la limite de trois applications. Mettre à jour explicitement son
@@ -323,9 +325,10 @@ FrankenPHP local ne remplace pas cette recette.
 
 Utiliser une instance de recette isolée avec au moins deux zones et un canal
 de notification de test. Exporter `EC_ROOT` et `CONTAINER` avec les valeurs de
-recette. À partir de 18 h 45 dans son fuseau, préparer des prix complets pour le
-lendemain dans une zone et laisser un créneau absent dans l’autre. Exécuter
-la tâche manuellement ou attendre le prochain passage du scheduler.
+recette. À partir de 18 h 45 dans le fuseau du scheduler, préparer des prix
+complets pour la journée de livraison du lendemain en CET/CEST dans une zone et
+laisser un créneau absent dans l’autre. Exécuter la tâche manuellement ou
+attendre le prochain passage du scheduler.
 
 ```bash
 docker exec "$CONTAINER" php app/scripts/run_scheduled_task.php dynamic-price-freshness
@@ -345,10 +348,13 @@ résultat de la reprise.
 
 Préparer un hôte ou des ressources de recette distincts de PRD, avec leurs
 propres volumes, base, proxy, générateur de sauvegardes et destinataires de test.
-Depuis ce checkout opérateur, lancer `update` avec un tag de recette qui contient
-une migration versionnée compatible avec l’image précédente. Vérifier le code
-de sortie, les journaux du déploiement et la version appliquée dans
-`schema_migrations`. Vérifier ensuite l’image et le service qui tournent réellement.
+Exporter les valeurs de recette de `EC_ROOT`, `CONTAINER`, `EC_NETWORK`,
+`EC_PROXY`, `EC_BASE_URL`, `EC_BACKUP_CONTAINER`, `EC_BACKUP_JOB` et
+`EC_BACKUP_ROOT`. Vérifier que le job de sauvegarde désigne la base de recette
+avant toute mise à jour. Depuis le checkout opérateur, lancer `update` avec
+un tag de recette qui contient une migration compatible avec l’image précédente.
+Vérifier le code de sortie, les journaux du déploiement et la version appliquée
+dans `schema_migrations`. Vérifier ensuite l’image et le service qui tournent réellement.
 
 ```bash
 bash "$EC_ROOT/src/app/scripts/deploy_unraid.sh" status
@@ -357,16 +363,20 @@ docker exec "$CONTAINER" cat /app/VERSION
 image_id=$(docker inspect "$CONTAINER" --format '{{.Image}}')
 docker image inspect "$image_id" --format '{{index .Config.Labels "org.opencontainers.image.revision"}} {{json .RepoDigests}}'
 docker exec "$EC_PROXY" curl -fsS "http://$CONTAINER:8080/healthz"
-curl -sSI "$EC_BASE_URL/login"
+docker exec "$EC_PROXY" curl -sS -D - -o /dev/null "$EC_BASE_URL/login"
 ```
 
 Comparer l’identifiant d’image et le SHA avec le reçu privé `state/current.json`,
-ainsi que la révision avec `X-Energy-Cost-Revision`. Une image construite sur
+ainsi que la révision avec `X-Energy-Cost-Revision`. Attendre HTTP 200 pour
+`/login`, ou 403 si la restriction IP de l’instance s’applique au contrôle.
+Une image construite sur
 Unraid peut avoir un `RepoDigests` vide. Pour une image de registre, comparer
 aussi le digest du registre avec celui attendu. Vérifier la réception des
 notifications de déploiement sur le canal de recette. Pour tester une alerte
-d’échec, lancer une mise à jour visant un tag absent via le lanceur supervisé
-de l’hôte et vérifier le code non nul, son journal et la réception de l’alerte.
+d’échec, passer la référence Git invalide `recette/tag-invalide` à `update` via
+le lanceur supervisé. L’opérateur la refuse avant la construction, la sauvegarde
+et l’arrêt du conteneur. Vérifier le code non nul, son journal et la réception
+de l’alerte.
 Si les mises à jour sont lancées à la main, les faire passer par un lanceur hôte
 qui journalise la commande et utilise le canal de test en cas d’échec.
 
@@ -383,7 +393,7 @@ deploy_with_alert() {
         echo 'Alerte de déploiement indisponible.' >&2
     return "$status"
 }
-deploy_with_alert update "$TAG_ABSENT"
+deploy_with_alert update 'recette/tag-invalide'
 ```
 
 Le relais des tâches porte les alertes de fraîcheur et les échecs des crons.

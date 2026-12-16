@@ -98,4 +98,22 @@ final class NotificationQueueTest extends TestCase
         $this->queue->update($job, 1, [], '');
         self::assertNotSame($item['id'], $this->queue->pending()[0]['id']);
     }
+
+    public function testFreshnessAlertCanBeDeliveredAfterRecovery(): void
+    {
+        $job = 'dynamic-price-freshness';
+        $this->queue->update($job, 1, [], '');
+        $id = (string) $this->queue->pending()[0]['id'];
+        $this->queue->update($job, 0, [], '');
+
+        $pending = $this->queue->pending();
+        self::assertCount(1, $pending);
+        self::assertSame($id, $pending[0]['id']);
+        self::assertSame('error', $pending[0]['kind']);
+        $this->queue->acknowledge($job, $id);
+        self::assertSame([], $this->queue->pending());
+
+        $this->queue->update($job, 1, [], '');
+        self::assertNotSame($id, $this->queue->pending()[0]['id']);
+    }
 }

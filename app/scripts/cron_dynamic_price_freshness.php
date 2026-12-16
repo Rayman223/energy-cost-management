@@ -21,7 +21,7 @@ try {
     }
     $zoneClock = new DateTimeZone($timezone);
     [$from, $to] = DynamicPriceFreshness::dueWindow(new DateTimeImmutable('now', $zoneClock));
-    $day = $from->setTimezone($zoneClock)->format('Y-m-d');
+    $day = $from->setTimezone(new DateTimeZone(DynamicPriceFreshness::DELIVERY_TIMEZONE))->format('Y-m-d');
     $expectedSeconds = $to->getTimestamp() - $from->getTimestamp();
     $pdo = (new Database($config['database']))->pdo();
     $defaultZone = (string) ($config['dynamic_prices']['bidding_zone'] ?? DynamicPriceRepository::DEFAULT_ZONE);
@@ -33,11 +33,11 @@ try {
         $missing = DynamicPriceFreshness::missingSeconds($from, $to, $prices->coveredPeriods($from, $to));
         $incomplete = $incomplete || $missing > 0;
         printf(
-            "[%s] zone=%s date=%s fuseau=%s secondes_manquantes=%d secondes_attendues=%d\n",
+            "[%s] zone=%s date=%s fuseau_marche=%s secondes_manquantes=%d secondes_attendues=%d\n",
             $missing === 0 ? 'OK' : 'MISSING',
             json_encode($zone, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR),
             $day,
-            $timezone,
+            DynamicPriceFreshness::DELIVERY_TIMEZONE,
             $missing,
             $expectedSeconds,
         );

@@ -48,4 +48,16 @@ final class DynamicPriceFreshnessTest extends TestCase
         array_splice($periods, 2, 0, [['period_start' => '2026-12-16 23:30:00', 'period_end' => '2026-12-17 00:00:00']]);
         self::assertSame(0, DynamicPriceFreshness::missingSeconds($from, $to, $periods));
     }
+
+    public function testUtcSchedulerUsesItsOwnDeadlineAndChecksTheMarketDay(): void
+    {
+        $beforeDeadline = new DateTimeImmutable('2026-07-14T18:44:59Z');
+        [$from, $to] = DynamicPriceFreshness::dueWindow($beforeDeadline);
+        self::assertSame('2026-07-13T22:00:00+00:00', $from->format(DATE_ATOM));
+        self::assertSame('2026-07-14T22:00:00+00:00', $to->format(DATE_ATOM));
+
+        [$from, $to] = DynamicPriceFreshness::dueWindow($beforeDeadline->modify('+1 second'));
+        self::assertSame('2026-07-14T22:00:00+00:00', $from->format(DATE_ATOM));
+        self::assertSame('2026-07-15T22:00:00+00:00', $to->format(DATE_ATOM));
+    }
 }

@@ -70,6 +70,12 @@ final class NotificationQueue
             $pending = $labels !== [];
             $changed = $pending && (($state['kind'] ?? '') !== 'missing' || ($state['labels'] ?? []) !== $labels);
         }
+        // La fin d'un incident de fraîcheur réarme le contrôle sans effacer l'alerte à livrer.
+        if ($job === 'dynamic-price-freshness' && ($state['pending'] ?? false) === true) {
+            $kind = 'error';
+            $pending = true;
+            $changed = false;
+        }
         SchedulerSchedule::writeJson($path, [
             'job' => $job,
             'id' => $changed ? bin2hex(random_bytes(16)) : (string) ($state['id'] ?? ''),
