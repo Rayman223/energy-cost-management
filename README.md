@@ -76,9 +76,9 @@ dev tooling and the OIDC library only.
   grid electricity) is shown alongside, for comparison. Contracts indexed on the
   market are left unpriced rather than estimated.
 - **Community statistics** (`/stats`, public) — average price per kWh and average
-  consumption per country, plus a personal comparison when signed in. Aggregates
-  are k-anonymised (a country appears only from 5 contributing households) and
-  every member can opt out from their account page.
+  monthly consumption per country, plus a personal comparison when signed in.
+  Published figures require at least five households and a cohort-change check.
+  Members can opt out from their account page. [Publication policy](app/docs/publication-statistiques.md)
 
 ---
 
@@ -422,7 +422,7 @@ electricity) applies from its date onwards instead of rewriting the past.
 | `/reconciliation` | Bill reconciliation: invoiced amounts vs. computed cost |
 | `/advances` | Advance payment schedules and their balance |
 | `/batteries` | Home battery fleet: hardware, investment and calculation assumptions |
-| `/stats` | Community statistics — average price and consumption per country, k-anonymised at 5 households, with an all-country summary and a per-country view (`?country=BE`). **Public**; adds a personal comparison when signed in |
+| `/stats` | Monthly community statistics with an all-country summary and a per-country view (`?country=BE`). **Public**; adds a personal comparison when signed in |
 | `/guides`, `/guides/*` | Localized editorial guides, including a public Belgian electricity-bill calculator |
 | `/account` | Profile, API tokens, statistics opt-out, GDPR export/delete, self-service import |
 | `/admin` | Admin: members (role/status) + import on behalf of a user |
@@ -468,9 +468,10 @@ against MariaDB), and **JavaScript syntax and interaction tests** (`node --check
 
 ### Exercising `/stats` locally
 
-Public aggregates are k-anonymised at 5 contributing households per country, so
-a development database publishes nothing: no country list, no overall summary,
-just the "not enough data yet" notice. To get something on screen:
+A fresh development database starts without a published snapshot. To exercise
+the publication immediately, run `StatisticsPublicationDbTest` against the
+disposable integration database. To populate a development database with
+fictional households eligible for future scheduled publications:
 
 ```bash
 php app/scripts/seed_dev_stats.php                    # dry-run, writes nothing
@@ -478,8 +479,8 @@ php app/scripts/seed_dev_stats.php --execute          # 5 households in BE and F
 php app/scripts/seed_dev_stats.php --purge --execute  # remove the test set
 ```
 
-The accounts it creates are marked `oidc_iss = 'dev-seed'` and **count towards
-the public statistics**, so writing asks you to retype the database name unless
+The accounts it creates are marked `oidc_iss = 'dev-seed'` and can contribute
+to future scheduled publications. Writing asks you to retype the database name unless
 its name already says it is disposable. Options: `--countries=BE:0.34,FR:0.24`,
 `--households=5`, `--force` (skip the prompt, for non-interactive use).
 

@@ -73,7 +73,7 @@ try {
     }
 
     $pdo   = (new Database($config['database']))->pdo();
-    $stats = new StatisticsService(new StatisticsRepository($pdo));
+    $stats = StatisticsService::published($pdo);
 
     // Bloc public : calculé dans tous les cas, connecté ou non.
     $overview = $stats->publicOverview();
@@ -204,6 +204,7 @@ if ($statsUnavailable || $isResidual || ($countryDetail === null && $requestedCo
     );
 }
 
+header('Cache-Control: no-store');
 echo $view->render('stats', [
     'statsUnavailable' => $statsUnavailable,
     'overview'      => $overview,
