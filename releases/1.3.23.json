@@ -1,0 +1,9 @@
+{
+  "version": "1.3.23",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.23",
+      "content": "**Fixes**\n- Prefill the date and time on the electricity, gas, water and battery reading forms using the profile time zone. The fields show the local calendar day even when the server is on a different day.\n\n**Maintenance**\n- Reuse the same time-zone-aware clock helper for reading form defaults and local calendar-day calculations. Add a regression test that checks all four forms with server and profile time zones on different days."
+    }
+  }
+}

@@ -9,6 +9,7 @@ use App\Domain\Meter;
 use App\Support\Dates;
 use App\View\ViewFactory;
 use DateTimeImmutable;
+use DateTimeZone;
 use DOMDocument;
 use DOMXPath;
 use PHPUnit\Framework\TestCase;
@@ -63,7 +64,7 @@ final class MeterReadingsPageTest extends TestCase
      * @param list<Battery>                $batteries
      * @param array<string, list<Meter>>   $metersByEnergy
      */
-    private function render(array $batteries, string $locale = 'fr', array $metersByEnergy = []): string
+    private function render(array $batteries, string $locale = 'fr', array $metersByEnergy = [], string $timezone = self::TZ): string
     {
         $view = ViewFactory::create(\dirname(__DIR__, 3) . '/app/templates', $locale);
 
@@ -79,9 +80,34 @@ final class MeterReadingsPageTest extends TestCase
             'batteries'      => $batteries,
             'metersByEnergy' => $metersByEnergy,
             'available'      => ['fr', 'en', 'nl', 'de'],
-            'timezone'       => self::TZ,
-            'clockTimezone'  => self::TZ,
+            'timezone'       => $timezone,
+            'clockTimezone'  => $timezone,
         ]);
+    }
+
+    public function testReadingFormsPrefillDateAndTimeInTheProfileTimezone(): void
+    {
+        $profileTimezone = new DateTimeZone('Pacific/Kiritimati');
+        $phpTimezone = date_default_timezone_get();
+        // UTC-12 et UTC+14 donnent des jours différents quelle que soit l'heure du test.
+        date_default_timezone_set('Etc/GMT+12');
+        try {
+            $before = new DateTimeImmutable('now', $profileTimezone);
+            $html = $this->render([$this->battery(null)], timezone: $profileTimezone->getName());
+            $after = new DateTimeImmutable('now', $profileTimezone);
+        } finally {
+            date_default_timezone_set($phpTimezone);
+        }
+
+        $document = new DOMDocument();
+        $document->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new DOMXPath($document);
+        $expected = [$before->format('Y-m-d H:i'), $after->format('Y-m-d H:i')];
+        foreach (['electricity', 'gas', 'water', 'battery'] as $prefix) {
+            $date = $xpath->evaluate('string(//input[@id="' . $prefix . '-date"]/@value)');
+            $time = $xpath->evaluate('string(//input[@id="' . $prefix . '-time"]/@value)');
+            self::assertContains($date . ' ' . $time, $expected, $prefix);
+        }
     }
 
     /** Le fragment `<option …>` de la batterie, isolé du reste de la page. */

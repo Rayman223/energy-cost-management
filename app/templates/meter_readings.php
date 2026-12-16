@@ -12,8 +12,9 @@ declare(strict_types=1);
  * @var ?string $donateUrl
  * @var ?string $adsenseClient Identifiant éditeur AdSense (#185), null si publicité désactivée.
  */
-$today = date('Y-m-d');
-$now = date('H:i');
+$localNow = \App\Support\Dates::nowIn($timezone ?? 'UTC');
+$today = $localNow->format('Y-m-d');
+$now = $localNow->format('H:i');
 $energyLabels = [
     'electricity' => $this->t('meters.energy.electricity'),
     'gas' => $this->t('meters.energy.gas'),
