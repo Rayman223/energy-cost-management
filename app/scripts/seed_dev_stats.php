@@ -5,22 +5,9 @@ declare(strict_types=1);
 /**
  * Jeu de données de DÉVELOPPEMENT pour la page /stats (#85).
  *
- * Les agrégats publics sont k-anonymisés en SQL : un pays n'est publié qu'à
- * partir de cinq foyers contributeurs ({@see StatisticsRepositoryInterface::MIN_HOUSEHOLDS}).
- * Sur une base de développement, aucun pays n'atteint ce seuil — la page affiche
- * donc « pas encore assez de données », la liste déroulante des pays disparaît
- * (un `<select>` vide serait une impasse) et le récapitulatif global reste
- * masqué. C'est le comportement attendu, mais il rend l'interface intestable à
- * la main.
- *
- * Ce script crée les foyers manquants : des comptes marqués `oidc_iss =
- * 'dev-seed'`, leur profil (pays, contribution active) et une grille
- * électricité fixe à un tarif choisi. De quoi faire apparaître la liste des
- * pays, le récapitulatif tous pays et les écarts par pays.
- *
- * Il ne crée PAS de relevés : les consommations exigent douze mois d'historique
- * (et au moins trois mois pour l'électricité, quatre-vingt-dix jours pour le gaz
- * et l'eau). Les tarifs suffisent à exercer l'interface.
+ * Les comptes marqués `oidc_iss = 'dev-seed'` disposent d’un profil et d’une
+ * grille fixe. Ils peuvent contribuer aux futurs instantanés mensuels. Le jeu
+ * ne contient aucun relevé.
  *
  * Usage :
  *   php app/scripts/seed_dev_stats.php                    # dry-run, n'écrit rien
@@ -52,6 +39,7 @@ declare(strict_types=1);
 
 use App\Infrastructure\Database;
 use App\Repository\Contract\StatisticsRepositoryInterface;
+use App\Repository\StatisticsPublicationRepository;
 use App\Support\CliArguments;
 
 require_once __DIR__ . '/../../vendor/autoload.php';
@@ -161,6 +149,14 @@ fwrite(STDOUT, sprintf("Base : %s%s\n", $dbName, $dryRun ? '  (DRY-RUN, aucune �
  * cascade et doivent être retirées explicitement, avant les comptes.
  */
 $purge = static function (PDO $pdo): int {
+    $publications = new StatisticsPublicationRepository($pdo);
+    $publications->lock();
+    $accounts = $pdo->prepare('SELECT id FROM users WHERE oidc_iss = :iss');
+    $accounts->execute(['iss' => SEED_ISSUER]);
+    foreach ($accounts->fetchAll(PDO::FETCH_COLUMN) as $id) {
+        $publications->suppressFor((int) $id);
+    }
+
     $pdo->prepare(
         'DELETE l FROM tariff_grid_lines l
          JOIN tariff_grids g ON g.id = l.tariff_grid_id

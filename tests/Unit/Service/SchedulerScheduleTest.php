@@ -45,6 +45,18 @@ final class SchedulerScheduleTest extends TestCase
         }
     }
 
+    public function testMonthlyPublicationUsesUtcAndCanShareALocalSlot(): void
+    {
+        $schedule = new SchedulerSchedule($this->directory, new DateTimeZone('Asia/Tokyo'));
+        self::assertSame([], $schedule->claim(new DateTimeImmutable('2027-05-05 08:59:59+09:00')));
+        self::assertSame(
+            ['load-profiles', 'statistics-publication'],
+            $schedule->claim(new DateTimeImmutable('2027-05-05 09:00:00+09:00')),
+        );
+        self::assertSame([], $schedule->claim(new DateTimeImmutable('2027-05-05 00:00:55Z')));
+        self::assertSame([], $schedule->claim(new DateTimeImmutable('2027-06-05 00:01:00Z')));
+    }
+
     public function testMissedSlotsAreNotReplayed(): void
     {
         $schedule = new SchedulerSchedule($this->directory, new DateTimeZone('UTC'));
