@@ -80,4 +80,22 @@ final class NotificationQueueTest extends TestCase
         $this->queue->update('dynamic-prices', 1, [], '');
         self::assertCount(1, $this->queue->pending());
     }
+
+    public function testFreshnessIncidentIsRetriedAndIndependentOfImportSuccess(): void
+    {
+        $job = 'dynamic-price-freshness';
+        $this->queue->update($job, 1, [], '');
+        $item = $this->queue->pending()[0];
+        self::assertSame($job, $item['job']);
+        $this->queue->update('dynamic-prices', 0, [], '');
+        $this->queue->update($job, 1, [], '');
+        self::assertSame([$item], $this->queue->pending());
+
+        $this->queue->acknowledge($job, (string) $item['id']);
+        $this->queue->update($job, 1, [], '');
+        self::assertSame([], $this->queue->pending());
+        $this->queue->update($job, 0, [], '');
+        $this->queue->update($job, 1, [], '');
+        self::assertNotSame($item['id'], $this->queue->pending()[0]['id']);
+    }
 }

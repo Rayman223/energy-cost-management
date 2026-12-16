@@ -1,0 +1,9 @@
+{
+  "version": "1.3.24",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.24",
+      "content": "**Operations**\n- Check day-ahead price coverage for every market zone used by the importer. Both tasks use the same zone list. The Unraid scheduler expects the next delivery day to be complete by 18:45 in its configured time zone and checks once per hour. Gaps trigger an Unraid alert, with the affected zones and missing duration recorded in the task log. Update the host notification relay before deploying the new image.\n- Document how to verify alert delivery and recovery, check the deployed image and roll it back in staging, and restore an off-site backup in an isolated database. Add regression tests for missing intervals, daylight saving time, and alert retries."
+    }
+  }
+}

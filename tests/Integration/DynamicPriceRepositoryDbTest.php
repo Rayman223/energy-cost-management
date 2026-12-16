@@ -6,6 +6,7 @@ namespace Tests\Integration;
 
 use App\Repository\DynamicPriceRepository;
 use App\Service\DynamicPriceBackfill;
+use App\Service\DynamicPriceFreshness;
 use DateTimeImmutable;
 
 /**
@@ -27,6 +28,35 @@ final class DynamicPriceRepositoryDbTest extends DatabaseTestCase
     private function repo(): DynamicPriceRepository
     {
         return new DynamicPriceRepository($this->pdo(), self::ZONE);
+    }
+
+    public function testCoverageIsScopedToTheZoneAndIncludesIntervalsOverlappingMidnight(): void
+    {
+        $repo = $this->repo();
+        $other = new DynamicPriceRepository($this->pdo(), '10YNL----------L');
+        $empty = new DynamicPriceRepository($this->pdo(), '10YFR-RTE------C');
+        $price = static fn (string $start, int $resolution): array => [
+            'period_start' => new DateTimeImmutable($start),
+            'resolution_min' => $resolution,
+            'price_eur_kwh' => 0.18,
+        ];
+        $from = new DateTimeImmutable('2026-12-16T23:00:00Z');
+        $to = new DateTimeImmutable('2026-12-17T00:00:00Z');
+        $repo->upsertPrices([
+            $price('2026-12-16T22:15:00Z', 60),
+            $price('2026-12-16T23:30:00Z', 30),
+            $price('2026-12-17T00:00:00Z', 60),
+        ], 'entsoe');
+        $other->upsertPrices([$price('2026-12-16T23:00:00Z', 60)], 'entsoe');
+
+        $periods = $repo->coveredPeriods($from, $to);
+        self::assertCount(2, $periods);
+        self::assertSame(900, DynamicPriceFreshness::missingSeconds($from, $to, $periods));
+        self::assertSame(0, DynamicPriceFreshness::missingSeconds($from, $to, $other->coveredPeriods($from, $to)));
+        self::assertSame([], $empty->coveredPeriods($from, $to));
+
+        $repo->upsertPrices([$price('2026-12-16T23:15:00Z', 15)], 'entsoe');
+        self::assertSame(0, DynamicPriceFreshness::missingSeconds($from, $to, $repo->coveredPeriods($from, $to)));
     }
 
     /**

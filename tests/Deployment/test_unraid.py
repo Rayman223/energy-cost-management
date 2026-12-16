@@ -345,10 +345,15 @@ final class Database
 {
     public function __construct(array $config) {}
 
-    public function pdo(): object
+    public function pdo(): \PDO
     {
-        return new class {
-            public function query(string $sql): false { return false; }
+        return new class extends \PDO {
+            public function __construct() {}
+
+            public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): false
+            {
+                return false;
+            }
         };
     }
 }
@@ -483,6 +488,17 @@ class NotificationRelayTest(unittest.TestCase):
             self.assertNotEqual(relay().returncode,0)
             self.assertFalse((root/"notify-args").exists())
             self.assertFalse((root/"ack").exists())
+
+            freshness = {"job": "dynamic-price-freshness", "id": "b" * 32,
+                         "kind": "error", "labels": [], "url": ""}
+            queue.write_text(json.dumps([freshness]))
+            self.assertEqual(relay("1").returncode, 1)
+            self.assertFalse((root/"ack").exists())
+            self.assertEqual(relay().returncode, 0)
+            self.assertTrue((root/"ack").exists())
+            args = json.loads((root/"notify-args").read_text())
+            self.assertIn("Fraîcheur des prix Energy Cost", args)
+            self.assertIn(f"Zones et couverture : {root}/data/logs/dynamic-price-freshness.log", args)
 
 
 if __name__=="__main__":
