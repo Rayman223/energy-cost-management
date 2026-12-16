@@ -3,7 +3,7 @@
   "announcements": {
     "en": {
       "title": "Version 1.3.24",
-      "content": "**Fixes**\n- Prefill the date and time on the electricity, gas, water and battery reading forms using the profile time zone. The fields show the local calendar day even when the server is on a different day.\n- Preserve the original instant when saving a prefilled time during the repeated hour at the end of daylight saving time. Send readings with an explicit UTC offset so the PHP time zone cannot shift the saved instant.\n\n**Maintenance**\n- Reuse the same time-zone-aware clock helper for reading form defaults and local calendar-day calculations. Add regression tests for all four forms, covering local calendar days, repeated times and edited fields."
+      "content": "**Maintenance**\n- Document how tariff-period totals are rounded before they are added together and how VAT balances with the rounded totals before and after tax. Add reproducible PHPUnit reference cases for rounding across tariff periods, negative spot prices, mid-month contract switches, historical VAT rates, missing readings or spot prices, zero consumption, and a synthetic invoice rounding difference. Link the audit record to these cases and describe which data, including standard load profiles for monthly indexed tariffs, to retain for anonymized invoice comparisons."
     }
   }
 }
