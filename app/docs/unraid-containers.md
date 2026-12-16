@@ -231,14 +231,15 @@ peut être nécessaire.
 
 ## 3. Crons, notifications et démarrage de l’array
 
-Les prix tournent à `13:30` et `18:30`, les profils à `09:00`, dans
+Les imports de prix tournent à `13:30` et `18:30`, les profils à `09:00` et
+la fraîcheur des prix est contrôlée toutes les heures à la minute 45, dans
 `EC_SCHEDULER_TZ`. Le passage hiver/été suit le fuseau IANA. Les créneaux
 manqués ne sont pas rejoués ; chaque créneau est réclamé une fois sur disque.
 Une tâche occupée ne bloque pas l’autre. Ne pas réactiver les anciens horaires
 User Scripts. Les wrappers `cron_*_unraid.sh` servent uniquement au lancement
 manuel et utilisent les mêmes verrous.
 
-Les contrôles conservent cinq jours de grâce et douze mois de recherche.
+Le contrôle des profils de charge conserve cinq jours de grâce et douze mois de recherche.
 Les journaux de tâches sont limités à 1 Mo avec une rotation. Un journal
 indisponible produit un avertissement sans empêcher la tâche ni ses notifications.
 PHP et Supervisor
@@ -257,6 +258,11 @@ Ce relais n’exécute aucune tâche métier. Il lit et accuse réception via PH
 le conteneur, valide les données et appelle le programme Unraid de notification
 avec des arguments fixes. Un échec garde l’alerte en attente. Comme pour tout envoi
 externe, un arrêt entre l’envoi et l’accusé peut occasionner un doublon.
+Mettre à jour le checkout hôte du relais avant de déployer une image qui contient
+le contrôle de fraîcheur. Le relais conserve l’alerte jusqu’à l’accusé de
+réception, même si les prix sont rétablis entre-temps. Un nouvel incident après
+le rétablissement et l’accusé de réception déclenche une nouvelle alerte. Le
+journal privé détaille les zones touchées.
 
 Pour le démarrage, installer d’abord la [PR Battle-conquest #1104](https://github.com/Battle-Conquest/Battle-Conquest/pull/1104),
 qui supprime la limite de trois applications. Mettre à jour explicitement son
@@ -294,7 +300,7 @@ d’array après la recette. Ne jamais déclencher une mise à jour depuis ce sc
   changent pas : voir le guide d’installation.
 - Contrôler qu’aucun fichier privé n’est accessible, que `/healthz` est bloqué
   publiquement, et que les autres sites SWAG sont toujours disponibles.
-- Exécuter manuellement les deux tâches ; vérifier journaux, notifications et
+- Exécuter manuellement les tâches de prix et de profils ; vérifier journaux, notifications et
   reprise après échec du relais. Vérifier absence d’anciens déclenchements.
 - Vérifier mise à jour, recréation, persistance et retour arrière ; simuler les
   erreurs sur une cible isolée et restaurer une sauvegarde sur une base jetable.
@@ -314,6 +320,88 @@ configuration locale dérivant une base `<name>_test` isolée. La CI construit a
 l'image de production et valide sa configuration Caddy. Les volumes Unraid, TLS
 et les fournisseurs externes doivent être validés sur Unraid ; un binaire
 FrankenPHP local ne remplace pas cette recette.
+
+### Exercice de fraîcheur des prix
+
+Utiliser une instance de recette isolée avec au moins deux zones et un canal
+de notification de test. Exporter `EC_ROOT` et `CONTAINER` avec les valeurs de
+recette. À partir de 18 h 45 dans le fuseau du scheduler, préparer des prix
+complets pour la journée de livraison du lendemain en CET/CEST dans une zone et
+laisser un créneau absent dans l’autre. Exécuter la tâche manuellement ou
+attendre le prochain passage du scheduler.
+
+```bash
+docker exec "$CONTAINER" php app/scripts/run_scheduled_task.php dynamic-price-freshness
+tail -n 20 "$EC_ROOT/data/logs/dynamic-price-freshness.log"
+bash "$EC_ROOT/src/deploy/notify-unraid.sh"
+```
+
+Le contrôle renvoie 1 et journalise `MISSING` pour la seule zone incomplète.
+Confirmer l’arrivée de l’alerte sur le canal de test et l’absence de renvoi après
+accusé de réception. Importer le créneau manquant et relancer le contrôle dans la
+même fenêtre. Attendre le code 0 et `secondes_manquantes=0` pour chaque zone.
+Vérifier la réouverture d’un incident si un créneau d’une prochaine journée
+due manque de nouveau. Consigner la date contrôlée, l’heure d’arrivée et le
+résultat de la reprise.
+
+### Exercice de déploiement et de retour arrière
+
+Préparer un hôte ou des ressources de recette distincts de PRD, avec leurs
+propres volumes, base, proxy, générateur de sauvegardes et destinataires de test.
+Exporter les valeurs de recette de `EC_ROOT`, `CONTAINER`, `EC_NETWORK`,
+`EC_PROXY`, `EC_BASE_URL`, `EC_BACKUP_CONTAINER`, `EC_BACKUP_JOB` et
+`EC_BACKUP_ROOT`. Vérifier que le job de sauvegarde désigne la base de recette
+avant toute mise à jour. Depuis le checkout opérateur, lancer `update` avec
+un tag de recette qui contient une migration compatible avec l’image précédente.
+Vérifier le code de sortie, les journaux du déploiement et la version appliquée
+dans `schema_migrations`. Vérifier ensuite l’image et le service qui tournent réellement.
+
+```bash
+bash "$EC_ROOT/src/app/scripts/deploy_unraid.sh" status
+docker inspect "$CONTAINER" --format '{{.State.Health.Status}} {{.Image}}'
+docker exec "$CONTAINER" cat /app/VERSION
+image_id=$(docker inspect "$CONTAINER" --format '{{.Image}}')
+docker image inspect "$image_id" --format '{{index .Config.Labels "org.opencontainers.image.revision"}} {{json .RepoDigests}}'
+docker exec "$EC_PROXY" curl -fsS "http://$CONTAINER:8080/healthz"
+docker exec "$EC_PROXY" curl -sS -D - -o /dev/null "$EC_BASE_URL/login"
+```
+
+Comparer l’identifiant d’image et le SHA avec le reçu privé `state/current.json`,
+ainsi que la révision avec `X-Energy-Cost-Revision`. Attendre HTTP 200 pour
+`/login`, ou 403 si la restriction IP de l’instance s’applique au contrôle.
+Une image construite sur
+Unraid peut avoir un `RepoDigests` vide. Pour une image de registre, comparer
+aussi le digest du registre avec celui attendu. Vérifier la réception des
+notifications de déploiement sur le canal de recette. Pour tester une alerte
+d’échec, passer la référence Git invalide `recette/tag-invalide` à `update` via
+le lanceur supervisé. L’opérateur la refuse avant la construction, la sauvegarde
+et l’arrêt du conteneur. Vérifier le code non nul, son journal et la réception
+de l’alerte.
+Si les mises à jour sont lancées à la main, les faire passer par un lanceur hôte
+qui journalise la commande et utilise le canal de test en cas d’échec.
+
+```bash
+deploy_with_alert() {
+    local status
+    if bash "$EC_ROOT/src/app/scripts/deploy_unraid.sh" "$@"; then
+        return 0
+    else
+        status=$?
+    fi
+    /usr/local/emhttp/webGui/scripts/notify -e "Energy Cost Management" -i alert \
+        -s "Déploiement Energy Cost en échec" -d "Consulter le journal du lanceur." ||
+        echo 'Alerte de déploiement indisponible.' >&2
+    return "$status"
+}
+deploy_with_alert update 'recette/tag-invalide'
+```
+
+Le relais des tâches porte les alertes de fraîcheur et les échecs des crons.
+L’annonce Discord suit une livraison réussie.
+
+Lancer `rollback --schema-compatible` en recette après avoir confirmé la
+compatibilité. Refaire les mêmes contrôles et vérifier que l’image précédente
+sert le HTTP et que la migration reste inscrite.
 
 ## 5. Sauvegarde, retour arrière et restauration
 
@@ -381,3 +469,22 @@ y compris les relevés API et événements Stripe : conserver leur état, organi
 leur reprise puis rouvrir un seul service et un seul scheduler. Ne jamais
 restaurer un ancien dump sur la production en supposant que la bascule a annulé
 les écritures récentes.
+
+### Exercice depuis le stockage externe
+
+Récupérer une archive réelle et ses sommes de contrôle depuis le stockage
+externe avec le compte de restauration autorisé. Vérifier les droits effectifs
+de lecture et d’écriture pour les rôles prévus, l’absence d’accès pour un compte
+non autorisé et l’expiration selon la rétention configurée. Relever les dates des
+archives disponibles et vérifier séparément la rotation locale des snapshots
+complets et la règle distante.
+
+Vérifier les sommes et les archives compressées, puis importer avec la procédure
+ci-dessus dans une base isolée autorisée. Avec le compte limité à cette base,
+lancer `mariadb-check --check`, comparer la liste des tables, les versions de
+migration et quelques comptages de référence capturés pour cette sauvegarde.
+Consigner dans le suivi d’exploitation la date UTC et le résultat de chaque
+contrôle, dont la réception des alertes et la reprise. Garder les journaux
+bruts, noms et chemins privés, réglages et données restaurées hors de la PR
+publique. En fin d’exercice, supprimer la copie de travail et révoquer les
+accès temporaires de recette.

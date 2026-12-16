@@ -72,17 +72,8 @@ $exitIfPaused();
 $database = new Database($config['database']);
 $pdo      = $database->pdo();
 
-// Zones à couvrir : zone de config + zones distinctes des profils utilisateurs.
-$zones = [(string) ($dynCfg['bidding_zone'] ?? DynamicPriceRepository::DEFAULT_ZONE)];
-$stmt  = $pdo->query(
-    "SELECT DISTINCT bidding_zone FROM user_profiles WHERE bidding_zone IS NOT NULL AND bidding_zone <> ''"
-);
-if ($stmt !== false) {
-    foreach ($stmt->fetchAll() as $row) {
-        $zones[] = (string) $row['bidding_zone'];
-    }
-}
-$zones = array_values(array_unique($zones));
+$defaultZone = (string) ($dynCfg['bidding_zone'] ?? DynamicPriceRepository::DEFAULT_ZONE);
+$zones = (new DynamicPriceRepository($pdo, $defaultZone))->monitoredZones();
 if ($backfill !== null) {
     if (!in_array($backfill->zone, $zones, true)) {
         fwrite(STDERR, "[ERROR] La zone de rattrapage n’est pas configurée.\n");

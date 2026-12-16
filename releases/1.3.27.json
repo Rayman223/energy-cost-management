@@ -3,7 +3,7 @@
   "announcements": {
     "en": {
       "title": "Version 1.3.27",
-      "content": "**Maintenance**\n- Add a repeatable MariaDB benchmark with synthetic households, meters, tariffs and utility readings. Publish timings, query counts and execution plans for electricity reading history, monthly cost calculation, annual statistics aggregation and the published statistics overview.\n- Report local source changes in benchmark output and clean up disposable databases after errors or supported termination signals. Reject invalid benchmark options and cover option parsing with regression tests."
+      "content": "**Operations**\n- Check day-ahead price coverage for every market zone used by the importer. Both tasks use the same zone list. The Unraid scheduler checks once per hour and expects the next CET/CEST delivery day to be complete by 18:45 in the scheduler’s time zone. Gaps trigger an Unraid alert that stays queued until delivery is acknowledged, even after prices recover. The task log records the affected zones and missing duration. Update the host notification relay before deploying the new image.\n- Document how to verify alert delivery and recovery, check the deployed image and roll it back in staging, and restore an off-site backup in an isolated database. Add regression tests for missing intervals, scheduler and market time zones, daylight saving time, and alert retries."
     }
   }
 }

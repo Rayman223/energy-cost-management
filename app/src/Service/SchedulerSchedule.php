@@ -27,6 +27,9 @@ final class SchedulerSchedule
             default => null,
         };
         $slots = $job !== null ? [$job => $local->format('Y-m-d H:i')] : [];
+        if ((int) $local->format('i') === DynamicPriceFreshness::CHECK_MINUTE) {
+            $slots['dynamic-price-freshness'] = $local->format('Y-m-d H:i');
+        }
         if (StatisticsPublicationPeriod::isPublicationSlot($now)) {
             $slots['statistics-publication'] = $now->setTimezone(Dates::utc())->format('Y-m-d H:i');
         }

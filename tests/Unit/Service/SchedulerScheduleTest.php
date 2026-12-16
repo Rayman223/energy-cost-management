@@ -63,6 +63,18 @@ final class SchedulerScheduleTest extends TestCase
         self::assertSame([], $schedule->claim(new DateTimeImmutable('2026-11-11 09:01:00Z')));
     }
 
+    public function testFreshnessRunsEveryHourAfterTheImportAndUsesPersistentClaims(): void
+    {
+        $timezone = new DateTimeZone('Europe/Brussels');
+        $schedule = new SchedulerSchedule($this->directory, $timezone);
+        self::assertSame(['dynamic-prices'], $schedule->claim(new DateTimeImmutable('2026-11-11T17:30:00Z')));
+        self::assertSame([], $schedule->claim(new DateTimeImmutable('2026-11-11T17:44:59Z')));
+        self::assertSame(['dynamic-price-freshness'], $schedule->claim(new DateTimeImmutable('2026-11-11T17:45:00Z')));
+        $restart = new SchedulerSchedule($this->directory, $timezone);
+        self::assertSame([], $restart->claim(new DateTimeImmutable('2026-11-11T17:45:30Z')));
+        self::assertSame(['dynamic-price-freshness'], $restart->claim(new DateTimeImmutable('2026-11-11T18:45:00Z')));
+    }
+
     public function testCorruptStateStopsScheduling(): void
     {
         file_put_contents($this->directory . '/slots.json', '{broken');
