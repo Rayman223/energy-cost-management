@@ -116,7 +116,7 @@ Le tableau reprend les 21 points de l’[audit #133](https://github.com/Rayman22
 
 | Point de l’audit | Statut | Vérification ou suite |
 | --- | --- | --- |
-| Calculs financiers de référence | Transféré | La TVA affichée est réconciliée avec les totaux HTVA et TTC arrondis, avec des tests sur les montants positifs et négatifs. Le jeu de référence élargi et le rapprochement avec des factures restent à établir. [PR #151](https://github.com/Rayman223/energy-cost-management/pull/151), [issue #169](https://github.com/Rayman223/energy-cost-management/issues/169) |
+| Calculs financiers de référence | Transféré | La TVA affichée est réconciliée avec les totaux HTVA et TTC arrondis. Les [cas de référence synthétiques](financial-reference-cases.md) documentent la règle d’arrondi et couvrent les prix spot négatifs, les bascules tarifaires, la TVA historique et les données manquantes. Le rapprochement avec des factures réelles anonymisées reste à réaliser. [PR #151](https://github.com/Rayman223/energy-cost-management/pull/151), [issue #169](https://github.com/Rayman223/energy-cost-management/issues/169) |
 | Temps et import des prix ENTSO-E | Corrigé | Les tests couvrent les changements d’heure, les résolutions de 15, 30 et 60 minutes, l’isolation par zone et le rejeu. Les publications incomplètes sont rejetées et les échecs temporaires donnent lieu à de nouvelles tentatives. [PR #146](https://github.com/Rayman223/energy-cost-management/pull/146), [PR #165](https://github.com/Rayman223/energy-cost-management/pull/165), [tests MariaDB](../../tests/Integration/DynamicPriceRepositoryDbTest.php) |
 | Surveillance des crons et des intégrations externes | Transféré | Les reprises et certains échecs ont été vérifiés avec des services simulés. L’échéance de fraîcheur par zone et la réception des alertes restent à valider en exploitation. [Issue #172](https://github.com/Rayman223/energy-cost-management/issues/172) |
 | Core Web Vitals | Transféré | Le LCP a été mesuré en laboratoire sur le guide kWh public. Le CLS par fenêtres de session, les mesures de terrain et le relevé sur le tableau de bord restent à compléter. [Issue #173](https://github.com/Rayman223/energy-cost-management/issues/173) |
@@ -154,8 +154,9 @@ Chromium 156.0.8078.79 sous Linux, en mode headless, a ouvert
 `/guides/kwh-price?lang=fr` trois fois à froid puis à chaud pour chaque
 fenêtre de test, sans bridage CPU ni réseau. La fenêtre mobile utilise
 l’émulation d’écran à un facteur d’échelle de 1 et de saisie tactile sur le
-même ordinateur. Avant chaque paire, vider le cache HTTP avec `Network.clearBrowserCache`. Entre les deux
-visites, revenir à une page blanche et rouvrir le guide sans vider le cache.
+même ordinateur. Avant chaque paire, vider le cache HTTP avec
+`Network.clearBrowserCache`. Entre les deux visites, revenir à une page
+blanche et rouvrir le guide sans vider le cache.
 
 Installer les observateurs `PerformanceObserver` avant la navigation.
 Attendre cinq secondes après le chargement, faire défiler jusqu’au bouton
@@ -163,19 +164,20 @@ Attendre cinq secondes après le chargement, faire défiler jusqu’au bouton
 en mode mobile. Contrôler que le résultat affiche 0,303 €/kWh TTC et
 relever les mesures deux secondes après l’activation.
 
-| Fenêtre | Cache | LCP en ms | CLS | Latences observées en ms (3 visites) | Transfert des assets en octets | Plus longue durée d’un asset en ms |
+| Fenêtre | Cache | LCP en ms | CLS | Latences observées en ms (3 visites) | Transfert estimé des assets en octets | Plus longue durée d’un asset en ms |
 | --- | --- | ---: | ---: | --- | ---: | ---: |
 | 1 440 × 900 | Froid | 136 (92 à 220) | 0,0408 (0,0147 à 0,0457) | 24, 24, 24 | 39 064 | 53,0 (44,8 à 63,5) |
-| 1 440 × 900 | Chaud | 76 (72 à 96) | 0,0408 à chaque visite | 24, 16, sous le seuil | 0 | 21,2 (17,4 à 24,4) |
+| 1 440 × 900 | Chaud | 76 (72 à 96) | 0,0408 à chaque visite | 24, 16, non mesurée | 0 | 21,2 (17,4 à 24,4) |
 | 390 × 844 | Froid | 128 (116 à 172) | 0 | 32, 24, 24 | 39 064 | 33,8 (31,4 à 96,8) |
 | 390 × 844 | Chaud | 100 (80 à 116) | 0 | 24, 32, 32 | 0 | 13,1 (12,2 à 13,8) |
 
 Les valeurs agrégées donnent la médiane. Les bornes indiquent le minimum
 et le maximum quand ils diffèrent.
-Pour le CLS, ignorer les entrées `layout-shift` avec `hadRecentInput`,
-regrouper les autres avec moins d’une seconde entre deux entrées et moins
-de cinq secondes depuis le début de la fenêtre, puis retenir la somme
-maximale. Pour chaque activation, retenir la durée maximale des événements
+Le LCP reprend le dernier `startTime` observé pour
+`largest-contentful-paint`. Pour le CLS, ignorer les entrées `layout-shift`
+avec `hadRecentInput`, regrouper les autres avec moins d’une seconde entre
+deux entrées et moins de cinq secondes depuis le début de la fenêtre, puis
+retenir la somme maximale. Pour chaque activation, retenir la durée maximale des événements
 ayant le même `interactionId`. Le seuil d’Event Timing est de 16 ms. Sur
 une visite à chaud, le navigateur comptait bien l’interaction sans exposer
 d’entrée au seuil choisi. Ces latences décrivent une activation du
@@ -183,28 +185,32 @@ calculateur par visite. [Méthode CLS](https://web.dev/articles/cls) ·
 [Méthode INP](https://web.dev/articles/inp)
 
 Les onze ressources de même origine sous `/assets/` sont présentes à
-chaque visite. Le transfert additionne `transferSize`, en-têtes compris.
-La durée par ressource est `responseEnd - startTime`, y compris quand
-le cache sert la réponse. Les onze ressources ont été servies depuis le
-cache lors de chaque visite à chaud.
+chaque visite. Le transfert estimé additionne les valeurs de `transferSize`.
+À froid, les corps de réponse encodés totalisent 35 764 octets. Chromium
+ajoute un forfait de 300 octets par réponse pour représenter ses en-têtes,
+soit 39 064 octets estimés. La durée par ressource est
+`responseEnd - startTime`, y compris quand le cache sert la réponse.
+Les onze ressources ont été servies depuis le cache à chaque visite à chaud.
+[Définition de transferSize](https://w3c.github.io/resource-timing/#dom-performanceresourcetiming-transfersize)
 
-| Ressource sous `/assets/` | Octets à froid | Ordinateur froid / chaud en ms | Mobile froid / chaud en ms |
+| Ressource sous `/assets/` | Octets estimés à froid | Ordinateur froid / chaud en ms | Mobile froid / chaud en ms |
 | --- | ---: | ---: | ---: |
 | `css/guides.css` | 1 417 | 33,4 / 5,7 | 16,4 / 6,0 |
 | `css/header-nav.css` | 1 862 | 16,5 / 4,5 | 15,4 / 3,8 |
 | `css/lang-switcher.css` | 1 339 | 22,5 / 5,8 | 15,9 / 5,9 |
 | `css/legal.css` | 701 | 20,4 / 5,6 | 15,7 / 5,2 |
 | `css/page-standalone.css` | 609 | 21,3 / 4,8 | 14,5 / 4,9 |
-| `css/tokens.css` | 2 288 | 15,9 / 4,3 | 13,6 / 4,3 |
+| `css/tokens.css` | 2 288 | 15,9 / 4,3 | 13,6 / 3,7 |
 | `img/icon-192.png` | 26 606 | 16,6 / 1,1 | 15,8 / 1,3 |
 | `js/kwh-calculator.js` | 1 565 | 52,7 / 21,2 | 33,5 / 13,1 |
 | `js/lang-switcher.js` | 815 | 48,1 / 16,0 | 33,8 / 11,1 |
-| `js/theme-init.js` | 725 | 32,7 / 3,5 | 17,3 / 5,0 |
+| `js/theme-init.js` | 725 | 32,7 / 3,5 | 18,1 / 5,0 |
 | `js/theme.js` | 1 137 | 53,0 / 15,2 | 32,5 / 10,8 |
 
 Les durées par ressource sont les médianes de trois visites. Hors
 `/assets/`, le manifeste et la feuille de style de `fonts.googleapis.com`
-ont transféré respectivement 559 et 997 octets à froid, puis zéro à chaud.
+affichent un `transferSize` respectif de 559 et 997 octets à froid, puis
+zéro à chaud.
 Leurs durées médianes à froid et à chaud étaient de 48,5 et 1,0 ms sur
 ordinateur, de 42,1 et 1,5 ms sur mobile pour le manifeste, et de 33,5 et
 3,5 ms sur ordinateur, de 32,7 et 3,4 ms sur mobile pour la feuille de style.

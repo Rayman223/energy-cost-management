@@ -181,15 +181,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $pvShare = $parseInt($_POST['pv_charge_share'] ?? null, true, 0, 100, 'battery.invalid_pv_share');
 
-            $profile = BatteryDischargeProfile::tryFrom((string) ($_POST['discharge_profile'] ?? ''));
-            if ($profile === null) {
+            $dischargeProfile = BatteryDischargeProfile::tryFrom((string) ($_POST['discharge_profile'] ?? ''));
+            if ($dischargeProfile === null) {
                 throw new \InvalidArgumentException($view->t('battery.invalid_discharge_profile'));
             }
 
             // La part T1 n'est exigée que par le profil qui la consomme ; ailleurs
             // elle est ignorée plutôt que refusée — changer de profil ne doit pas
             // rejeter un formulaire pour un champ devenu hors sujet.
-            $t1Share = $profile->requiresT1Share()
+            $t1Share = $dischargeProfile->requiresT1Share()
                 ? $parseInt($_POST['discharge_t1_share'] ?? null, true, 0, 100, 'battery.invalid_t1_share')
                 : null;
 
@@ -205,7 +205,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 warrantyUntil:      $warrantyUntil,
                 ratedCycles:        $ratedCycles,
                 pvChargeShare:      $pvShare ?? 100,
-                dischargeProfile:   $profile,
+                dischargeProfile:   $dischargeProfile,
                 dischargeT1Share:   $t1Share,
                 note:               mb_substr(trim((string) ($_POST['note'] ?? '')), 0, Battery::MAX_NOTE),
             );

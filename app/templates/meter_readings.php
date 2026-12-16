@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+use App\Support\Dates;
+
 /**
  * @var string|null $dbError
  * @var array<string,mixed>|null $gasLatest
@@ -12,8 +14,9 @@ declare(strict_types=1);
  * @var ?string $donateUrl
  * @var ?string $adsenseClient Identifiant éditeur AdSense (#185), null si publicité désactivée.
  */
-$today = date('Y-m-d');
-$now = date('H:i');
+$localNow = Dates::nowIn($timezone ?? 'UTC');
+$today = $localNow->format('Y-m-d');
+$now = $localNow->format('H:i');
 $energyLabels = [
     'electricity' => $this->t('meters.energy.electricity'),
     'gas' => $this->t('meters.energy.gas'),
@@ -25,7 +28,7 @@ $energyLabels = [
 // est déjà le 15 à Greenwich, et grimer le compteur en « fermé » une soirée avant
 // que le serveur ne refuse quoi que ce soit décalerait la fermeture d'un jour.
 // Même construction que la page /meters, qui affiche le même état.
-$closureToday = \App\Support\Dates::todayIn($timezone ?? 'UTC');
+$closureToday = Dates::todayIn($timezone ?? 'UTC');
 
 /**
  * Sélecteur du compteur visé par une saisie (#55).
@@ -340,7 +343,7 @@ $meterSelect = function (string $prefix, string $energyType) use ($metersByEnerg
 </main>
 </div>
 <?php
-    // État serveur (libellés i18n) transmis à meter-readings.js via un data block
+    // État serveur transmis à meter-readings.js via un data block
     // JSON. Un <script type="application/json"> n'est jamais exécuté → hors
     // script-src, donc compatible avec la CSP durcie (sans nonce). #98
     $meterData = [
@@ -348,6 +351,7 @@ $meterSelect = function (string $prefix, string $energyType) use ($metersByEnerg
         // reconvertis vers ce fuseau côté client, et la saisie locale y est
         // interprétée avant conversion en UTC pour l'envoi.
         'timezone' => $timezone ?? 'UTC',
+        'defaultReadingAtUtc' => $localNow->setTimezone(Dates::utc())->format('Y-m-d H:i:00'),
         'locale'   => $this->locale(),
         'i18n' => [
             'invalidUtility' => $this->t('meter.invalid_utility'),
