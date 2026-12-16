@@ -1,0 +1,9 @@
+{
+  "version": "1.3.26",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.26",
+      "content": "**Security and reliability**\n- Require the JSON media type for browser API writes and preserve compatibility for authenticated ingestion agents.\n- Honor the selected battery in history requests and retain account preferences when rendering the battery page after a save.\n\n**Tests and documentation**\n- Add a repeatable HTTPS test deployment with a local identity provider and disposable accounts. Verify that refused mutations preserve stored data and cover ingestion token scope, web form protections and session cookies. Document the verification matrix and the API request requirements."
+    }
+  }
+}
