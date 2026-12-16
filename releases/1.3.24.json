@@ -1,0 +1,9 @@
+{
+  "version": "1.3.24",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.24",
+      "content": "**Documentation**\n- Record cold and warm cache measurements for the public kWh guide on desktop and emulated mobile, including Largest Contentful Paint, Cumulative Layout Shift, interaction latency, and asset transfers. Document the field-data lookup and the checks of live canonicals, language alternates, sitemap URLs, and sign-in indexing directives. Record the keyboard and Orca screen reader findings for the guide and sign-in page, along with the remaining checks that require a test account."
+    }
+  }
+}
