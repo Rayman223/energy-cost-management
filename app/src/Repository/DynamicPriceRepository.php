@@ -27,6 +27,51 @@ final class DynamicPriceRepository implements DynamicPriceRepositoryInterface
     ) {
     }
 
+    /** @return list<string> */
+    public function monitoredZones(): array
+    {
+        $stmt = $this->pdo->query(
+            "SELECT DISTINCT bidding_zone FROM user_profiles WHERE bidding_zone IS NOT NULL AND bidding_zone <> ''"
+        );
+        if ($stmt === false) {
+            return [$this->biddingZone];
+        }
+        /** @var list<string> $profileZones */
+        $profileZones = $stmt->fetchAll(PDO::FETCH_COLUMN);
+
+        return array_values(array_unique([$this->biddingZone, ...$profileZones]));
+    }
+
+    /**
+     * Intervalles qui recouvrent la fenêtre, triés par début UTC.
+     *
+     * @return list<array{period_start: string, period_end: string}>
+     */
+    public function coveredPeriods(DateTimeImmutable $from, DateTimeImmutable $to): array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT period_start, period_end
+             FROM dynamic_prices
+             WHERE energy_type = 'electricity'
+               AND bidding_zone = :zone
+               AND resolution_min IN (15, 30, 60)
+               AND period_start >= :earliest
+               AND period_start < :until
+               AND period_end > :since
+             ORDER BY period_start"
+        );
+        $stmt->execute([
+            'zone' => $this->biddingZone,
+            'earliest' => Dates::toDbString($from->setTimezone(Dates::utc())->modify('-60 minutes')),
+            'until' => Dates::toDbString($to),
+            'since' => Dates::toDbString($from),
+        ]);
+        /** @var list<array{period_start: string, period_end: string}> $periods */
+        $periods = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        return $periods;
+    }
+
     /**
      * Insère / met à jour une série de prix pour la zone du repository. La clé
      * unique (energy_type, bidding_zone, resolution_min, period_start) garantit

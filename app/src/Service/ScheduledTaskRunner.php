@@ -20,7 +20,7 @@ final class ScheduledTaskRunner
         $deadline = microtime(true) + $timeout;
         $locks = [];
         try {
-            foreach (['dynamic-prices', 'load-profiles', 'statistics-publication'] as $job) {
+            foreach (['dynamic-prices', 'dynamic-price-freshness', 'load-profiles', 'statistics-publication'] as $job) {
                 $lock = fopen($this->root . '/var/scheduler/' . $job . '.lock', 'c');
                 if ($lock === false) {
                     throw new RuntimeException('Cannot open task lock');
@@ -51,6 +51,7 @@ final class ScheduledTaskRunner
     {
         $script = match ($job) {
             'dynamic-prices' => 'cron_dynamic_prices.php',
+            'dynamic-price-freshness' => 'cron_dynamic_price_freshness.php',
             'load-profiles' => 'cron_load_profile_check.php',
             'statistics-publication' => 'cron_statistics_publication.php',
             default => throw new RuntimeException('Unknown scheduled task'),

@@ -10,8 +10,8 @@ test -d "$root/state"
 exec 9>"$root/state/notify.lock"
 flock -n 9 || exit 0
 queue=$(docker exec "$container" php app/scripts/notification_queue.php --list)
-jq -e 'type == "array" and all(.[]; (.job == "dynamic-prices" or .job == "load-profiles") and
-    (.id | test("^[a-f0-9]{32}$")) and (.kind == "missing" or .kind == "error") and
+jq -e 'type == "array" and all(.[]; (.job == "dynamic-prices" or .job == "dynamic-price-freshness" or .job == "load-profiles") and
+    (.id | test("^[a-f0-9]{32}$")) and (.kind == "error" or (.job == "load-profiles" and .kind == "missing")) and
     (.labels | type == "array") and all(.labels[]; test("^[A-Za-z0-9_-]+/[A-Z]{2} [0-9]{4}-[0-9]{2}$")) and
     (.url | type == "string") and (.url | length < 2048))' <<< "$queue" >/dev/null
 test -x "$notify"
@@ -29,6 +29,9 @@ while IFS= read -r item; do
         if [[ "$url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/?$ ]]; then
             args+=(-l "${url%/}/admin/load-profiles")
         fi
+    elif [[ "$job" == dynamic-price-freshness ]]; then
+        args+=(-s "Fraîcheur des prix Energy Cost" -d "Un contrôle a détecté des prix incomplets ou a échoué." -i alert
+            -m "Zones et couverture : $root/data/logs/$job.log")
     else
         args+=(-s "Tâche Energy Cost en échec" -d "$job : consulter le journal privé." -i alert -m "Journal : $root/data/logs/$job.log")
     fi
