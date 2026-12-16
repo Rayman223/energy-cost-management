@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use App\Domain\StatisticsPublicationPeriod;
+use App\Support\Dates;
 use DateTimeImmutable;
 use DateTimeZone;
 use RuntimeException;
@@ -24,7 +26,11 @@ final class SchedulerSchedule
             '09:00' => 'load-profiles',
             default => null,
         };
-        if ($job === null) {
+        $slots = $job !== null ? [$job => $local->format('Y-m-d H:i')] : [];
+        if (StatisticsPublicationPeriod::isPublicationSlot($now)) {
+            $slots['statistics-publication'] = $now->setTimezone(Dates::utc())->format('Y-m-d H:i');
+        }
+        if ($slots === []) {
             return [];
         }
         $lock = fopen($this->directory . '/schedule.lock', 'c');
@@ -37,13 +43,17 @@ final class SchedulerSchedule
             if (!is_array($state)) {
                 throw new RuntimeException('Invalid scheduler state');
             }
-            $slot = $local->format('Y-m-d H:i');
-            if (($state[$job] ?? null) === $slot) {
-                return [];
+            $claimed = [];
+            foreach ($slots as $name => $slot) {
+                if (($state[$name] ?? null) !== $slot) {
+                    $state[$name] = $slot;
+                    $claimed[] = $name;
+                }
             }
-            $state[$job] = $slot;
-            self::writeJson($path, $state);
-            return [$job];
+            if ($claimed !== []) {
+                self::writeJson($path, $state);
+            }
+            return $claimed;
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);

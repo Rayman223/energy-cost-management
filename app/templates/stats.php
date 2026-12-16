@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * Statistiques communautaires (#8) : agrégats publics par pays, enrichis d'une
  * comparaison personnelle quand un utilisateur est connecté.
@@ -124,10 +126,12 @@ $symbol = \App\Domain\Currency::symbol($currency ?? 'EUR');
     <div class="stat-card">
       <div class="stat-label"><?= $this->te('stats.me_usage') ?></div>
       <div class="stat-value"><?= $or_dash($private['my_usage'], 0, ' kWh') ?></div>
+      <?php if ($private['country_usage'] !== null): ?>
       <div class="stat-ref">
         <?= $this->te('stats.me_vs_average') ?> <?= $or_dash($private['country_usage'], 0) ?>
         <?= $delta($private['usage_delta_pct']) ?>
       </div>
+      <?php endif; ?>
     </div>
 
     <?php if ($private['rate_percentile'] !== null): ?>
@@ -152,6 +156,10 @@ $symbol = \App\Domain\Currency::symbol($currency ?? 'EUR');
     <div class="chart-box">
       <h3><?= $this->te('stats.me_monthly_title') ?></h3>
       <canvas id="monthlyChart" height="240"></canvas>
+      <?php if (array_key_exists('published_at', $overview['window'] ?? [])
+          && array_filter($private['monthly'], static fn (array $point): bool => $point['average'] !== null)): ?>
+      <p class="hint"><?= $this->te('stats.me_monthly_hint') ?></p>
+      <?php endif; ?>
     </div>
     <div class="chart-box">
       <h3><?= $this->te('stats.me_categories_title') ?></h3>
@@ -173,7 +181,7 @@ $symbol = \App\Domain\Currency::symbol($currency ?? 'EUR');
   <?php endif; ?>
 
   <?php // ── Récapitulatif tous pays confondus + sélecteur de pays (#85) ────── ?>
-  <p class="stats-intro"><?= $this->te('stats.intro', ['k' => $k]) ?></p>
+  <p class="stats-intro"><?= $this->te('stats.intro') ?></p>
 
   <?php if ($overall !== null && $overall['has_data']): ?>
   <div class="section-header">
@@ -195,21 +203,21 @@ $symbol = \App\Domain\Currency::symbol($currency ?? 'EUR');
     <div class="stat-card">
       <div class="stat-label"><?= $this->te('stats.overall_electricity') ?></div>
       <div class="stat-value"><?= $or_dash($overall['electricity']['value'], 0, ' kWh') ?></div>
-      <div class="stat-sub"><?= $this->te('stats.per_year') ?></div>
+      <div class="stat-sub"><?= $this->te('stats.per_month') ?></div>
     </div>
     <?php endif; ?>
     <?php if ($overall['gas'] !== null): ?>
     <div class="stat-card">
       <div class="stat-label"><?= $this->te('stats.overall_gas') ?></div>
       <div class="stat-value"><?= $or_dash($overall['gas']['value'], 0, ' m³') ?></div>
-      <div class="stat-sub"><?= $this->te('stats.per_year') ?></div>
+      <div class="stat-sub"><?= $this->te('stats.per_month') ?></div>
     </div>
     <?php endif; ?>
     <?php if ($overall['water'] !== null): ?>
     <div class="stat-card">
       <div class="stat-label"><?= $this->te('stats.overall_water') ?></div>
       <div class="stat-value"><?= $or_dash($overall['water']['value'], 0, ' m³') ?></div>
-      <div class="stat-sub"><?= $this->te('stats.per_year') ?></div>
+      <div class="stat-sub"><?= $this->te('stats.per_month') ?></div>
     </div>
     <?php endif; ?>
     <?php if ($overall['mix'] !== null): ?>
@@ -250,7 +258,9 @@ $symbol = \App\Domain\Currency::symbol($currency ?? 'EUR');
   <div class="section-header">
     <span class="section-title"><?= $this->te('stats.country_detail_title', ['country' => $countryName($countryDetail['country'])]) ?></span>
     <span class="section-line"></span>
+    <?php if ($countryDetail['households'] > 0): ?>
     <span class="deltas-range"><?= $this->e($this->num((float) $countryDetail['households'], 0)) ?> <?= $this->te('stats.households') ?></span>
+    <?php endif; ?>
   </div>
   <div class="stat-cards">
     <div class="stat-card">
@@ -297,18 +307,17 @@ $symbol = \App\Domain\Currency::symbol($currency ?? 'EUR');
     <?php endif; ?>
   </div>
 
+  <?php if (isset($overview['window']['published_at'])): ?>
+  <p class="hint"><?= $this->te('stats.published_at', ['date' => $overview['window']['published_at']]) ?></p>
+  <?php endif; ?>
+
   <?php if ($overview === null || !$overview['has_data']): ?>
-  <?php // Corpus insuffisant : c'est le comportement attendu d'un site jeune sous
-        // seuil de k-anonymat, et il mérite une explication plutôt qu'un tableau vide. ?>
   <div class="cta-box">
-    <p><?= $this->te('stats.not_enough_data', ['k' => $k]) ?></p>
+    <p><?= $this->te('stats.not_enough_data') ?></p>
   </div>
   <?php else: ?>
 
-  <?php // Foyers et pays RÉELLEMENT agrégés, pas les contributeurs déclarés que
-        // compte `coverage()` : un compte au profil complet mais sans grille ni
-        // relevé ne pèse dans aucun chiffre de cette page, et l'annoncer ici
-        // laisserait croire qu'il y a compté (#85). ?>
+  <?php if (($overall['households'] ?? 0) > 0): ?>
   <div class="stat-cards">
     <div class="stat-card">
       <div class="stat-label"><?= $this->te('stats.coverage_households') ?></div>
@@ -319,6 +328,7 @@ $symbol = \App\Domain\Currency::symbol($currency ?? 'EUR');
       <div class="stat-value"><?= $this->e($this->num((float) ($overall['countries'] ?? 0), 0)) ?></div>
     </div>
   </div>
+  <?php endif; ?>
 
   <div class="chart-grid">
     <div class="chart-box">
@@ -341,13 +351,6 @@ $symbol = \App\Domain\Currency::symbol($currency ?? 'EUR');
       <h3><?= $this->te('stats.usage_water') ?></h3>
       <canvas id="waterChart" height="240"></canvas>
     </div>
-    <?php if ($overview['spot'] !== []): ?>
-    <div class="chart-box">
-      <h3><?= $this->te('stats.spot_title') ?></h3>
-      <canvas id="spotChart" height="240"></canvas>
-      <p class="hint"><?= $this->te('stats.spot_hint') ?></p>
-    </div>
-    <?php endif; ?>
   </div>
 
   <?php // Tableau des prix : lisible sans JavaScript et accessible aux lecteurs
@@ -379,14 +382,31 @@ $symbol = \App\Domain\Currency::symbol($currency ?? 'EUR');
   </div>
   <?php endif; ?>
 
+  <?php
+  $spot = $overview['spot'] ?? [];
+  if ($spot !== []):
+    $spotFrom = substr(min(array_column($spot, 'first_at')), 0, 10);
+    $spotTo = substr(max(array_column($spot, 'last_at')), 0, 10);
+  ?>
+  <div class="chart-grid">
+    <div class="chart-box">
+      <h3><?= $this->te('stats.spot_title') ?></h3>
+      <canvas id="spotChart" height="240"></canvas>
+      <p class="hint"><?= $this->te('stats.spot_window', ['from' => $spotFrom, 'to' => $spotTo]) ?></p>
+      <p class="hint"><?= $this->te('stats.spot_hint') ?></p>
+    </div>
+  </div>
+  <?php endif; ?>
+
   <?php // ── Note méthodologique : ces chiffres n'ont de sens qu'expliqués ── ?>
   <div class="section-header">
     <span class="section-title"><?= $this->te('stats.method_title') ?></span>
     <span class="section-line"></span>
   </div>
   <ul class="method-notes">
-    <li><?= $this->te('stats.method_window', ['months' => (int) ($overview['window']['months'] ?? 12)]) ?></li>
+    <li><?= $this->te('stats.method_window') ?></li>
     <li><?= $this->te('stats.method_k', ['k' => $k]) ?></li>
+    <li><?= $this->te('stats.method_usage') ?></li>
     <li><?= $this->te('stats.method_mix') ?></li>
     <li><?= $this->te('stats.method_ttc') ?></li>
     <li><?= $this->te('stats.method_dynamic_excluded') ?></li>

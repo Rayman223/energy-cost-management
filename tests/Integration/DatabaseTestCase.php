@@ -78,7 +78,7 @@ abstract class DatabaseTestCase extends TestCase
         return $configuredName . '_test';
     }
 
-    private function connectToTestDatabase(): PDO
+    protected function connectToTestDatabase(): PDO
     {
         $db = self::databaseConfig();
         $testDb = self::testDatabaseName((string) $db['name']);
