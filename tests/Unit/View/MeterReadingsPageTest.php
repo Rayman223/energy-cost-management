@@ -102,11 +102,18 @@ final class MeterReadingsPageTest extends TestCase
         $document = new DOMDocument();
         $document->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NOERROR | LIBXML_NOWARNING);
         $xpath = new DOMXPath($document);
-        $expected = [$before->format('Y-m-d H:i'), $after->format('Y-m-d H:i')];
+        $meterData = json_decode($xpath->evaluate('string(//*[@id="meter-data"])'), true, flags: JSON_THROW_ON_ERROR);
+        $defaultUtc = $meterData['defaultReadingAtUtc'];
+        $utc = new DateTimeZone('UTC');
+        self::assertContains($defaultUtc, [
+            $before->setTimezone($utc)->format('Y-m-d H:i:00'),
+            $after->setTimezone($utc)->format('Y-m-d H:i:00'),
+        ]);
+        $expected = (new DateTimeImmutable($defaultUtc, $utc))->setTimezone($profileTimezone)->format('Y-m-d H:i');
         foreach (['electricity', 'gas', 'water', 'battery'] as $prefix) {
             $date = $xpath->evaluate('string(//input[@id="' . $prefix . '-date"]/@value)');
             $time = $xpath->evaluate('string(//input[@id="' . $prefix . '-time"]/@value)');
-            self::assertContains($date . ' ' . $time, $expected, $prefix);
+            self::assertSame($expected, $date . ' ' . $time, $prefix);
         }
     }
 
