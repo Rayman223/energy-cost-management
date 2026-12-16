@@ -28,6 +28,8 @@ de foyers, compteurs, grilles et énergies représentatifs de l’instance visé
 Le nombre de requêtes observé sur ce jeu ne permet pas de conclure sur sa
 croissance avec le nombre d’objets.
 
+Le [rejeu de l’issue #171](benchmark-sql-171.md) publie les mesures et les plans sur huit jeux synthétiques.
+
 ## Guide kWh servi en production
 
 Chromium 156 sous Linux a chargé `/guides/kwh-price?lang=fr` trois fois par
