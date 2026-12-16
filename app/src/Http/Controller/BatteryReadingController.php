@@ -167,7 +167,7 @@ final class BatteryReadingController
     /** GET battery_history — historique paginé, deltas inclus. */
     public function history(Request $request): JsonResponse
     {
-        $repo  = $this->repositoryFor($this->resolveBatteryId($request->input('battery_id')));
+        $repo  = $this->repositoryFor($this->resolveBatteryId($request->param('battery_id')));
         $total = $repo->countReadings();
         $page  = Pagination::fromRequest($request)->clampTo($total);
 

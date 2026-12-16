@@ -165,11 +165,15 @@ final class RequestTest extends TestCase
         self::assertSame('2026-12-31', $d->format('Y-m-d'));
     }
 
-    /**
-     * C3/B7 (#130) : le corps n'est décodé que si Content-Type est
-     * `application/json`. Un `text/plain` (formulaire cross-site forgeable) est
-     * ignoré → vecteur CSRF fermé.
-     */
+    public function testJsonContentTypeAcceptsTheMediaTypeAndOptionalParameters(): void
+    {
+        self::assertTrue(Request::isJsonContentType('application/json'));
+        self::assertTrue(Request::isJsonContentType('Application/JSON; charset=UTF-8'));
+        self::assertFalse(Request::isJsonContentType('application/jsonp'));
+        self::assertFalse(Request::isJsonContentType('text/plain'));
+        self::assertFalse(Request::isJsonContentType(''));
+    }
+
     public function testFromGlobalsIgnoresNonJsonContentType(): void
     {
         $backup = [$_SERVER, $_GET];

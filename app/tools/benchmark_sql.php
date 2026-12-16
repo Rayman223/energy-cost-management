@@ -18,20 +18,44 @@ const BENCHMARK_INSTALLATION = '2026-10-01 00:00:00';
 const BENCHMARK_PUBLICATION = '2026-12-05 00:00:00';
 const BENCHMARK_REPETITIONS = 5;
 
-/** @return array<string, string> */
-function benchmarkOptions(): array
+/**
+ * @param list<string> $arguments
+ * @return array<string, string>
+ */
+function benchmarkOptions(array $arguments): array
 {
-    $options = getopt('', ['socket:', 'user:', 'scenario:', 'checkout:', 'help'], $argument);
-    if ($options === false || $argument !== count($_SERVER['argv'])) {
-        throw new InvalidArgumentException('Use --help to see the benchmark options.');
-    }
-    foreach ($options as $name => $value) {
-        if ($name !== 'help' && (!is_string($value) || $value === '')) {
-            throw new InvalidArgumentException("Expected one value for --$name.");
+    $options = [];
+    for ($index = 1; $index < count($arguments); $index++) {
+        [$name, $value] = array_pad(explode('=', $arguments[$index], 2), 2, null);
+        if ($name === '--help' && $value === null) {
+            $value = '';
+        } elseif (in_array($name, ['--socket', '--user', '--scenario', '--checkout'], true)) {
+            $next = $arguments[$index + 1] ?? '';
+            if ($value === null && $next !== '' && !str_starts_with($next, '--')) {
+                $value = $arguments[++$index];
+            }
+            if ($value === null || $value === '') {
+                throw new InvalidArgumentException("Expected a value for $name.");
+            }
+        } else {
+            throw new InvalidArgumentException("Unknown option: $name. Use --help to see the benchmark options.");
         }
+
+        $key = substr($name, 2);
+        if (isset($options[$key])) {
+            throw new InvalidArgumentException("Option given twice: $name.");
+        }
+        $options[$key] = $value;
     }
 
-    return array_map(static fn (string|bool|array $value): string => is_string($value) ? $value : '', $options);
+    return $options;
+}
+
+function checkBenchmarkInterruption(): void
+{
+    if (function_exists('pcntl_signal_dispatch')) {
+        pcntl_signal_dispatch();
+    }
 }
 
 /** @return array<string, array{countries: array<string, int>, meters: int, grids: int, mixed: bool}> */
@@ -91,6 +115,7 @@ function seedSqlBenchmark(PDO $pdo, array $countries, int $meters, int $grids, b
     $pdo->beginTransaction();
     foreach ($countries as $country => $count) {
         for ($household = 0; $household < $count; $household++) {
+            checkBenchmarkInterruption();
             $user->execute([++$households]);
             $userId = (int) $pdo->lastInsertId();
             $profile->execute([$userId, $country]);
@@ -175,6 +200,7 @@ function measureSqlBenchmark(PDO $admin, PDO $pdo, Closure $run): array
         $admin->exec('SET GLOBAL log_output = ' . $admin->quote($previousOutput));
     }
 
+    checkBenchmarkInterruption();
     $statements = $admin->prepare("SELECT argument FROM mysql.general_log
         WHERE thread_id = ? AND event_time >= ? AND command_type = 'Query' ORDER BY event_time");
     $statements->execute([$thread, $traceStart]);
@@ -191,6 +217,7 @@ function measureSqlBenchmark(PDO $admin, PDO $pdo, Closure $run): array
 
     $milliseconds = [];
     for ($pass = 0; $pass < BENCHMARK_REPETITIONS; $pass++) {
+        checkBenchmarkInterruption();
         $start = hrtime(true);
         $replay = $run();
         $milliseconds[] = round((hrtime(true) - $start) / 1e6, 3);
@@ -278,7 +305,17 @@ function runSqlBenchmark(PDO $admin, string $socket, string $user, string $schem
 
         return ['configuration' => $scenario, 'rows' => $counts, 'paths' => $measurements];
     } finally {
-        $admin->exec("DROP DATABASE $database");
+        // Une connexion qui a échoué pendant le seed peut conserver les verrous de métadonnées.
+        // Le DROP exécuté par la connexion d'administration attendrait alors sa propre transaction.
+        try {
+            foreach ([$connection ?? null, $pdo ?? null] as $session) {
+                if ($session !== null && $session->inTransaction()) {
+                    $session->rollBack();
+                }
+            }
+        } finally {
+            $admin->exec("DROP DATABASE $database");
+        }
     }
 }
 
@@ -298,7 +335,7 @@ function benchmarkValidOverview(array $overview, bool $mixed): bool
 }
 
 try {
-    $options = benchmarkOptions();
+    $options = benchmarkOptions($argv);
     $scenarios = benchmarkScenarios();
     if (isset($options['help'])) {
         fwrite(STDOUT, "Usage: php app/tools/benchmark_sql.php --socket=PATH --user=USER [--scenario=NAME] [--checkout=DIR]\n");
@@ -338,21 +375,43 @@ try {
         throw new RuntimeException('The benchmark needs an idle MariaDB instance with its general log off.');
     }
 
-    $revision = exec('git -C ' . escapeshellarg($checkout) . ' rev-parse --verify HEAD', result_code: $gitStatus);
+    $git = 'git -C ' . escapeshellarg($checkout);
+    $revision = exec($git . ' rev-parse --verify HEAD', result_code: $gitStatus);
     if ($gitStatus !== 0) {
         throw new RuntimeException('The benchmark checkout must have an identifiable Git revision.');
     }
+    $sourceStatus = exec(
+        $git . ' status --porcelain --untracked-files=all -- app/src app/sql/schema.sql composer.json composer.lock',
+        result_code: $gitStatus,
+    );
+    if ($gitStatus !== 0) {
+        throw new RuntimeException('Could not inspect local changes in the benchmark checkout.');
+    }
+
+    if (function_exists('pcntl_signal')) {
+        // Les signaux sont traités aux points de contrôle, où les blocs finally sont déjà actifs.
+        pcntl_async_signals(false);
+        $interrupt = static function (int $signal): never {
+            throw new RuntimeException("Benchmark interrupted by signal $signal.");
+        };
+        pcntl_signal(SIGINT, $interrupt);
+        pcntl_signal(SIGTERM, $interrupt);
+    }
+
     $report = [
         'revision' => $revision,
+        'source_dirty' => $sourceStatus !== '',
         'php' => PHP_VERSION,
         'mariadb' => $server['version'],
         'buffer_pool_bytes' => (int) $server['buffer_pool_bytes'],
         'scenarios' => [],
     ];
     foreach ($scenarios as $name => $scenario) {
+        checkBenchmarkInterruption();
         fwrite(STDERR, "Measuring $name..." . PHP_EOL);
         $report['scenarios'][$name] = runSqlBenchmark($admin, $socket, $user, $schema, $scenario);
     }
+    checkBenchmarkInterruption();
     echo json_encode($report, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL;
 } catch (Throwable $error) {
     fwrite(STDERR, $error->getMessage() . PHP_EOL);

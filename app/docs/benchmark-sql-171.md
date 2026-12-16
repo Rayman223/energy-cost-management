@@ -56,7 +56,7 @@ Sur les trois parcours historiques, le relevé initial donnait **3 · 0,53 ms**,
 
 ## Reproduire les mesures
 
-Installer les dépendances Composer du checkout et lancer une instance MariaDB jetable. Les commandes suivantes utilisent l’authentification Unix socket avec le compte courant. Le CLI crée et supprime sa propre base pour chaque scénario.
+Installer les dépendances Composer du checkout et lancer une instance MariaDB jetable. Les commandes suivantes utilisent l’authentification Unix socket avec le compte courant. Le CLI crée et supprime sa propre base pour chaque scénario. Avec l’extension PHP PCNTL, un arrêt par Ctrl+C ou SIGTERM déclenche aussi le nettoyage.
 
 ```bash
 benchmark_dir=$(mktemp -d)
@@ -68,7 +68,7 @@ mariadbd --no-defaults --datadir="$benchmark_dir/data" --socket="$benchmark_dir/
   --skip-networking --skip-log-bin --innodb-buffer-pool-size=512M &
 ```
 
-Une fois le serveur prêt, exécuter le CLI depuis la racine du dépôt. `--scenario=reference` limite la mesure au jeu de référence. `--checkout=/chemin/vers/le/checkout` charge le code et le schéma d’une autre révision, avec ses dépendances Composer installées. Chaque variante s’exécute en série sur la même instance.
+Une fois le serveur prêt, exécuter le CLI depuis la racine du dépôt. `--scenario=reference` limite la mesure au jeu de référence. `--checkout=/chemin/vers/le/checkout` charge le code et le schéma d’une autre révision, avec ses dépendances Composer installées. Chaque variante s’exécute en série sur la même instance. Dans les nouveaux exports, le champ `source_dirty` indique si le schéma, les sources applicatives ou les fichiers Composer ont des modifications locales dans le checkout mesuré.
 
 ```bash
 php app/tools/benchmark_sql.php --socket="$benchmark_dir/db.sock" --user="$benchmark_user" > mesures.json
