@@ -39,7 +39,9 @@ suivi · `⬜` non applicable en l'état.
 
 ## Web (formulaires & en-têtes)
 - ✅ **CSRF** sur tous les formulaires mutants (`App\Security\Csrf`), y compris
-  les actions admin (rôle/statut) et la persistance de langue.
+  les actions admin (rôle/statut). Les POST par navigateur vers l'API exigent un
+  type de contenu JSON avant le dispatch. Le sélecteur `?lang=` mémorise une
+  préférence de langue lors de la navigation.
 - ✅ **En-têtes de sécurité** (`App\Http\SecurityHeaders`) : `X-Content-Type-
   Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`,
   `Cross-Origin-Opener-Policy`, `HSTS` (HTTPS).
@@ -86,4 +88,6 @@ suivi · `⬜` non applicable en l'état.
   (un `\!==` parasite avait échappé à la CI en P6).
 
 ## Suivi
+- La [recette HTTP](security-http-recipe.md) détaille les contrôles d'isolation
+  des comptes, du périmètre Bearer et des protections HTTP.
 - 🟡 Éventuel audit de pénétration externe avant ouverture réelle.

@@ -7,15 +7,16 @@
 
 ## Généralités
 
-- **Point d'entrée unique** : `api.php?action=<action>`. Le verbe HTTP (`GET`/`POST`)
+- **Point d'entrée unique** : `/api?action=<action>`. Le verbe HTTP (`GET`/`POST`)
   sélectionne le groupe d'actions.
 - **En-têtes de réponse** (toujours) :
   `Content-Type: application/json; charset=utf-8`,
   `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`.
 - **Encodage JSON** : `JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES`.
-- **Sécurité** : `WebAccessGuard::protect()` est appliqué en amont (liste blanche
-  IP/CIDR + HTTP Basic Auth, mode API). Un accès refusé est traité par le guard
-  avant tout traitement d'action.
+- **Sécurité**. L'API applique la politique d'accès de l'instance avant de
+  traiter l'action. Un jeton Bearer authentifié donne accès aux seules actions
+  POST d'ingestion. Les autres POST exigent `Content-Type: application/json`,
+  avec ou sans paramètres de type, y compris si l'action utilise un corps vide.
 
 ### Codes de statut
 
@@ -24,6 +25,7 @@
 | 200  | Succès (les payloads « données » n'ont pas forcément de champ `ok`). |
 | 400  | Action inconnue (`Unknown action` en GET, `Unknown POST action` en POST). |
 | 405  | Verbe non géré (ni GET ni POST exploitable) → `Method not allowed`. |
+| 415  | Type de contenu absent ou différent de `application/json` pour un POST hors Bearer authentifié. |
 | 422  | Validation d'entrée (date invalide, year/month hors borne, valeur compteur invalide, champ requis manquant…). |
 | 500  | Erreur interne, y compris une configuration HTTP Basic incomplète. Message `Internal server error`. |
 | 503  | API indisponible pendant le chargement de la configuration, la connexion SQL ou la préparation de la requête. Message `Service unavailable`. |
