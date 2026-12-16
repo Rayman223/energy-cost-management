@@ -80,4 +80,40 @@ final class NotificationQueueTest extends TestCase
         $this->queue->update('dynamic-prices', 1, [], '');
         self::assertCount(1, $this->queue->pending());
     }
+
+    public function testFreshnessIncidentIsRetriedAndIndependentOfImportSuccess(): void
+    {
+        $job = 'dynamic-price-freshness';
+        $this->queue->update($job, 1, [], '');
+        $item = $this->queue->pending()[0];
+        self::assertSame($job, $item['job']);
+        $this->queue->update('dynamic-prices', 0, [], '');
+        $this->queue->update($job, 1, [], '');
+        self::assertSame([$item], $this->queue->pending());
+
+        $this->queue->acknowledge($job, (string) $item['id']);
+        $this->queue->update($job, 1, [], '');
+        self::assertSame([], $this->queue->pending());
+        $this->queue->update($job, 0, [], '');
+        $this->queue->update($job, 1, [], '');
+        self::assertNotSame($item['id'], $this->queue->pending()[0]['id']);
+    }
+
+    public function testFreshnessAlertCanBeDeliveredAfterRecovery(): void
+    {
+        $job = 'dynamic-price-freshness';
+        $this->queue->update($job, 1, [], '');
+        $id = (string) $this->queue->pending()[0]['id'];
+        $this->queue->update($job, 0, [], '');
+
+        $pending = $this->queue->pending();
+        self::assertCount(1, $pending);
+        self::assertSame($id, $pending[0]['id']);
+        self::assertSame('error', $pending[0]['kind']);
+        $this->queue->acknowledge($job, $id);
+        self::assertSame([], $this->queue->pending());
+
+        $this->queue->update($job, 1, [], '');
+        self::assertNotSame($id, $this->queue->pending()[0]['id']);
+    }
 }

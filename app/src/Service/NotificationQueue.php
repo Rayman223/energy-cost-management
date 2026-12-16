@@ -15,7 +15,7 @@ final class NotificationQueue
     public function pending(): array
     {
         $result = [];
-        foreach (['dynamic-prices', 'load-profiles'] as $job) {
+        foreach (['dynamic-prices', 'dynamic-price-freshness', 'load-profiles'] as $job) {
             $path = $this->directory . '/' . $job . '.json';
             if (is_file($path)) {
                 $item = json_decode((string) file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
@@ -69,6 +69,12 @@ final class NotificationQueue
             $kind = $missing === [] ? 'ok' : 'missing';
             $pending = $labels !== [];
             $changed = $pending && (($state['kind'] ?? '') !== 'missing' || ($state['labels'] ?? []) !== $labels);
+        }
+        // La fin d'un incident de fraîcheur réarme le contrôle sans effacer l'alerte à livrer.
+        if ($job === 'dynamic-price-freshness' && ($state['pending'] ?? false) === true) {
+            $kind = 'error';
+            $pending = true;
+            $changed = false;
         }
         SchedulerSchedule::writeJson($path, [
             'job' => $job,

@@ -519,22 +519,16 @@ exactement **96 points** (24 h × 4). Une ligne `resolution_min = 60` peut
 subsister : ce sont des données antérieures à la bascule MTU15, elles ne gênent
 pas.
 
-**Fraîcheur, zone par zone** — le `GROUP BY` est tout aussi important : avec une
-seule valeur globale, une zone parfaitement à jour masquerait une zone qui ne
-reçoit plus rien.
-
-```sql
-SELECT bidding_zone,
-       resolution_min,
-       MAX(period_end) AS dernier_point_utc
-FROM dynamic_prices
-GROUP BY bidding_zone, resolution_min;
-```
-
-Après la passe de 13:30, **chaque zone** utilisée doit couvrir la fin de la
-journée J+1 (soit un `dernier_point_utc` au-delà de demain 00:00 UTC). Une zone
-en retard sur les autres signale une zone récemment ajoutée par un profil, ou un
-code EIC invalide.
+**Fraîcheur par zone.** Les prix du lendemain doivent être disponibles à
+**18 h 45** dans le fuseau `EC_SCHEDULER_TZ`, après le rattrapage de 18 h 30.
+Le contrôle Unraid s’exécute à la minute 45 de chaque heure. Avant l’échéance,
+il contrôle la journée en cours. À partir de l’échéance, il contrôle celle du
+lendemain. Les bornes de livraison suivent le calendrier du marché CET/CEST,
+y compris lorsque le scheduler tourne en UTC. Le journal donne le nombre de
+secondes manquantes pour chaque zone, y compris lorsque des prix plus récents
+sont déjà présents après un trou.
+[Fuseau des réponses ENTSO-E](https://transparencyplatform.zendesk.com/hc/en-us/articles/12786431986964-Response-Time-Zone)
+· [Exercice Unraid](unraid-containers.md#exercice-de-fraîcheur-des-prix).
 
 ---
 
