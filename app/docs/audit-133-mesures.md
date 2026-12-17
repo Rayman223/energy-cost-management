@@ -257,13 +257,25 @@ tabulations et activations au clavier et du journal de sortie vocale d’Orca.
 ## Suivi authentifié #173 du 17 décembre 2026
 
 Les parcours authentifiés ont été rejoués sur la révision `ddf4100` en recette
-locale, avec FrankenPHP 1.13.6, PHP 8.4.28 et MariaDB 11.8.9. Le frontal HTTPS
-de la [recette #170](security-http-recipe.md) redirige l'authentification vers
-le fournisseur OIDC de test. Le compte fictif contient 76 relevés électriques
-quotidiens du 1er octobre au 15 décembre 2026, ainsi que 11 relevés
-hebdomadaires par compteur de gaz, compteur d'eau et batterie. Le tarif
-électrique du jeu de données est de 0,10 €/kWh. Les vérifications authentifiées sur energy-cost.eu restent
-à faire avec un compte de test dédié.
+locale, avec FrankenPHP 1.13.6, PHP 8.4.28 et MariaDB 11.8.9. Les vérifications
+authentifiées sur energy-cost.eu restent à faire avec un compte de test dédié.
+
+Reprendre le frontal HTTPS de la [recette #170](security-http-recipe.md)
+et créer le compte fictif `recipe-a` sur une base vide avec
+[`security_fixture.php`](../../tests/Deployment/security_fixture.php).
+Lancer le [fournisseur OIDC de test](../../tests/Deployment/security_oidc.py)
+sur la boucle locale avec l'URL de retour HTTPS de la recette. Dans la copie
+temporaire du fournisseur utilisée pour cet audit, la route `/authorize`
+utilise `recipe-a` par défaut si l'en-tête `X-Recipe-Subject` est absent.
+Le navigateur peut ainsi passer par le bouton de connexion et suivre le
+retour OIDC. Sélectionner le français pour ce compte.
+
+Importer les index fictifs dans ce compte à partir du 1er octobre 2026 à
+12 h UTC. Le jeu comporte 76 index électriques quotidiens sur `import_t1`,
+à partir de 2 000 kWh avec un pas de 9 kWh. Le gaz, l'eau et la batterie
+ont chacun 11 index hebdomadaires. Les valeurs de départ et les pas sont
+respectivement de 1 000 et 6 m³, 500 et 2 m³, et 250 et 3 kWh pour la charge.
+La grille électrique de la fixture fournit une ligne énergie de 0,10 €/kWh.
 
 ### Tableau de bord à froid et à chaud
 
@@ -274,11 +286,14 @@ tactile avec un facteur d'échelle de 1. Vider le cache HTTP avant chaque
 paire, conserver la session et repasser par une page blanche avant la
 visite à chaud.
 
-Relever le LCP du panneau annuel initial après cinq secondes. Ouvrir
-ensuite le panneau Électricité depuis le script et activer « Mois
-précédent » d'un clic ou d'un toucher. Vérifier l'affichage de novembre
-2026 et du montant de 27,00 € pour l'énergie, puis relever les mesures
-deux secondes après l'activation. Le CLS couvre les déplacements sans
+Installer les observateurs avant la navigation et relever le LCP cinq
+secondes après le chargement, avec le panneau annuel initial sélectionné.
+Ouvrir ensuite le panneau Électricité depuis le script, centrer « Mois
+précédent », attendre 350 ms et activer le bouton d'un clic ou d'un toucher.
+Relever les mesures deux secondes après l'activation. Lors du relevé de
+décembre 2026, le panneau a affiché novembre 2026 et 27,00 € pour l'énergie.
+Pour une campagne ultérieure, décaler les dates du jeu de façon à couvrir
+le mois courant et son précédent. Le CLS couvre les déplacements sans
 saisie récente jusqu'à ce relevé et utilise la fenêtre de score maximal
 selon la méthode du guide. Event Timing regroupe les événements par
 `interactionId` avec un seuil de 16 ms. Les résultats d'interaction
@@ -320,7 +335,8 @@ mesurer sur le tableau de bord authentifié.
 | `js/tz.js` | 4 123 | 18,7 / 20,8 | 19,4 / 18,6 |
 
 Les tailles reprennent `transferSize` et les durées sont les médianes de
-`responseEnd - startTime`. Pour les autres ressources, le manifeste a
+`responseEnd - startTime`. Le relevé des assets exclut les réponses JSON
+des API du tableau de bord. Hors de `/assets/`, le manifeste a
 transféré 943 octets par visite, avec des durées froid/chaud de 7,8 / 2,5 ms
 sur ordinateur et 6,8 / 3,3 ms sur mobile. Chart.js depuis jsDelivr et la
 feuille de style Google Fonts ont transféré respectivement 60 488 et 997
