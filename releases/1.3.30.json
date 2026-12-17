@@ -1,0 +1,9 @@
+{
+  "version": "1.3.30",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.30",
+      "content": "**Documentation**\n- Record desktop and emulated mobile performance measurements for the signed-in dashboard, including cold and warm cache runs, layout shifts, interaction latency, and asset transfers. Describe the local OIDC setup and synthetic readings used to reproduce the measurements. Document the live SEO recheck, the local signed-in noindex checks, the PageSpeed Insights quota response, and the keyboard and Orca screen reader findings for sign-in, meter readings, and the dashboard."
+    }
+  }
+}

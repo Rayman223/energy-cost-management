@@ -253,3 +253,135 @@ tabulations et activations au clavier et du journal de sortie vocale d’Orca.
 | Connexion | La tabulation atteint « Mémoriser la connexion » puis les boutons des fournisseurs. Orca annonce les deux états de la case lorsqu’on la bascule avec Espace et lit les noms des boutons Google et Discord. Entrée sur Google ouvre l’écran du fournisseur, où Orca annonce le champ d’identification. Le retour après authentification reste à vérifier. |
 | Relevés | En attente d’un compte de test. Vérifier les libellés, les retours du formulaire et la lecture de l’historique, y compris la pagination. |
 | Tableau de bord | En attente d’un compte de test. Vérifier les commandes de changement de période, la conservation du focus et l’annonce des résultats et graphiques. |
+
+## Suivi authentifié #173 du 17 décembre 2026
+
+Les parcours authentifiés ont été rejoués sur la révision `ddf4100` en recette
+locale, avec FrankenPHP 1.13.6, PHP 8.4.28 et MariaDB 11.8.9. Les vérifications
+authentifiées sur energy-cost.eu restent à faire avec un compte de test dédié.
+
+Reprendre le frontal HTTPS de la [recette #170](security-http-recipe.md)
+et créer le compte fictif `recipe-a` sur une base vide avec
+[`security_fixture.php`](../../tests/Deployment/security_fixture.php).
+Lancer le [fournisseur OIDC de test](../../tests/Deployment/security_oidc.py)
+sur la boucle locale avec l'URL de retour HTTPS de la recette. Dans la copie
+temporaire du fournisseur utilisée pour cet audit, la route `/authorize`
+utilise `recipe-a` par défaut si l'en-tête `X-Recipe-Subject` est absent.
+Le navigateur peut ainsi passer par le bouton de connexion et suivre le
+retour OIDC. Sélectionner le français pour ce compte.
+
+Importer les index fictifs dans ce compte à partir du 1er octobre 2026 à
+12 h UTC. Le jeu comporte 76 index électriques quotidiens sur `import_t1`,
+à partir de 2 000 kWh avec un pas de 9 kWh. Le gaz, l'eau et la batterie
+ont chacun 11 index hebdomadaires. Les valeurs de départ et les pas sont
+respectivement de 1 000 et 6 m³, 500 et 2 m³, et 250 et 3 kWh pour la charge.
+La grille électrique de la fixture fournit une ligne énergie de 0,10 €/kWh.
+
+### Tableau de bord à froid et à chaud
+
+Chromium 156.0.8078.79 sous Linux, en mode headless, a ouvert le tableau de
+bord en français. Comme pour le guide, mesurer trois paires froid/chaud
+par fenêtre, sans bridage CPU ni réseau. La fenêtre mobile émule la saisie
+tactile avec un facteur d'échelle de 1. Vider le cache HTTP avant chaque
+paire, conserver la session et repasser par une page blanche avant la
+visite à chaud.
+
+Installer les observateurs avant la navigation et relever le LCP cinq
+secondes après le chargement, avec le panneau annuel initial sélectionné.
+Ouvrir ensuite le panneau Électricité depuis le script, centrer « Mois
+précédent », attendre 350 ms et activer le bouton d'un clic ou d'un toucher.
+Relever les mesures deux secondes après l'activation. Lors du relevé de
+décembre 2026, le panneau a affiché novembre 2026 et 27,00 € pour l'énergie.
+Pour une campagne ultérieure, décaler les dates du jeu de façon à couvrir
+le mois courant et son précédent. Le CLS couvre les déplacements sans
+saisie récente jusqu'à ce relevé et utilise la fenêtre de score maximal
+selon la méthode du guide. Event Timing regroupe les événements par
+`interactionId` avec un seuil de 16 ms. Les résultats d'interaction
+couvrent une activation par visite. Ils décrivent sa latence dans le
+navigateur. La vérification du montant est un contrôle distinct de la
+réponse asynchrone.
+
+| Fenêtre | Cache | LCP en ms | CLS | Latences observées en ms (3 visites) | Transfert estimé sous `/assets/` en octets | Plus longue durée d'un asset local en ms |
+| --- | --- | ---: | ---: | --- | ---: | ---: |
+| 1 440 × 900 | Froid | 92 (92 à 140) | 1,3976 | 24, 24, 24 | 152 772 | 21,3 (20,6 à 23,9) |
+| 1 440 × 900 | Chaud | 88 (88 à 92) | 1,3976 | 32, 32, 24 | 152 772 | 22,6 (20,1 à 23,5) |
+| 390 × 844 | Froid | 108 (104 à 120) | 0 | 64, 64, 64 | 152 772 | 21,1 (20,1 à 27,0) |
+| 390 × 844 | Chaud | 84 | 0 | 64, 64, 64 | 152 772 | 19,5 (18,0 à 20,7) |
+
+Les valeurs agrégées donnent la médiane et, quand elles diffèrent, les
+bornes. Le CLS sur ordinateur provient de deux déplacements pendant le
+chargement initial, avant l'ouverture du panneau Électricité. Les quinze
+assets locaux ont eu un transfert estimé non nul à chaque visite, y compris
+après conservation du cache. Le frontal de recette sert ces ressources avec
+sa propre configuration. Le comportement du cache de production reste à
+mesurer sur le tableau de bord authentifié.
+
+| Ressource sous `/assets/` | Octets estimés, froid et chaud | Ordinateur froid / chaud en ms | Mobile froid / chaud en ms |
+| --- | ---: | ---: | ---: |
+| `css/app-header.css` | 2 057 | 6,8 / 4,6 | 7,6 / 4,7 |
+| `css/dashboard-overview.css` | 2 457 | 5,5 / 4,5 | 6,7 / 6,3 |
+| `css/dashboard.css` | 23 000 | 6,4 / 6,0 | 6,1 / 6,2 |
+| `css/header-nav.css` | 5 758 | 5,8 / 5,6 | 6,6 / 5,9 |
+| `css/lang-switcher.css` | 2 461 | 4,9 / 5,0 | 5,8 / 4,9 |
+| `css/tokens.css` | 5 142 | 6,2 / 5,2 | 6,3 / 5,5 |
+| `img/icon-192.png` | 26 606 | 2,4 / 2,0 | 2,9 / 2,2 |
+| `js/dashboard.js` | 68 625 | 21,3 / 22,6 | 21,1 / 19,5 |
+| `js/header-nav.js` | 3 087 | 20,0 / 20,0 | 20,1 / 18,0 |
+| `js/header.js` | 2 755 | 20,2 / 21,5 | 18,2 / 19,0 |
+| `js/lang-switcher.js` | 1 255 | 20,2 / 20,2 | 16,9 / 18,4 |
+| `js/tabs.js` | 2 230 | 20,6 / 21,8 | 17,2 / 18,7 |
+| `js/theme-init.js` | 987 | 6,1 / 5,9 | 6,6 / 6,2 |
+| `js/theme.js` | 2 229 | 10,6 / 9,5 | 10,2 / 10,2 |
+| `js/tz.js` | 4 123 | 18,7 / 20,8 | 19,4 / 18,6 |
+
+Les tailles reprennent `transferSize` et les durées sont les médianes de
+`responseEnd - startTime`. Le relevé des assets exclut les réponses JSON
+des API du tableau de bord. Hors de `/assets/`, le manifeste a
+transféré 943 octets par visite, avec des durées froid/chaud de 7,8 / 2,5 ms
+sur ordinateur et 6,8 / 3,3 ms sur mobile. Chart.js depuis jsDelivr et la
+feuille de style Google Fonts ont transféré respectivement 60 488 et 997
+octets à froid et zéro à chaud. Leurs durées froid/chaud étaient de
+24,7 / 11,1 ms et 17,4 / 4,1 ms sur ordinateur, et de 26,3 / 13,6 ms et
+19,9 / 3,4 ms sur mobile.
+
+### Données de terrain et référencement
+
+- PageSpeed Insights a renvoyé HTTP 429 (`rateLimitExceeded`) pour le guide
+  et l'origine sur les deux profils. Les p75 LCP, CLS et INP restent
+  indisponibles pour ce relevé. Une mesure de terrain de la racine publique
+  ou de l'origine ne permet pas d'isoler le tableau de bord authentifié.
+  [Méthodologie CrUX](https://developer.chrome.com/docs/crux/methodology/)
+- En production, la révision `1039674` servait toujours l'accueil et le
+  guide relevés le 16 décembre. Leurs variantes FR, NL, EN et DE ont de
+  nouveau renvoyé HTTP 200 avec leur canonique et leurs `hreflang`
+  réciproques. Les 44 URL du sitemap étaient distinctes, accessibles et
+  canoniques. Les chemins privés étaient absents. Hors session,
+  `/meter-readings` redirigeait vers une page de connexion `noindex`
+  en conservant la destination.
+- En recette, `/` a renvoyé HTTP 200 avec un canonique public et
+  `index, follow` hors session. En session, `/` et `/meter-readings`
+  ont renvoyé HTTP 200 avec `noindex, follow` dans le HTML et aucun
+  canonique. Hors session, `/meter-readings` a renvoyé HTTP 302 vers la
+  connexion avec la destination d'origine. Le contrôle livré ici
+  pour les pages en session porte sur la recette locale.
+
+### Parcours clavier et lecteur d'écran en recette
+
+Parcours en français avec Firefox 153.7.0esr et Orca 48.1 sous Linux.
+Les observations de lecture viennent du journal de sortie vocale d'Orca.
+Les contrôles publics du guide et de la connexion figurent dans le relevé
+du 16 décembre.
+
+| Parcours | Résultat observé |
+| --- | --- |
+| Retour de connexion | Depuis `/meter-readings` hors session, Tab a atteint « Mémoriser la connexion » puis le bouton du fournisseur de recette. Entrée a déclenché le flux OIDC et la session est revenue à la saisie des index. Orca a annoncé le titre et les points de repère de la page. Le focus était sur le document et la première tabulation a atteint le lien d'accueil. |
+| Relevés, contrôle de saisie | Orca a lu « Import T1 » et les autres libellés d'index. Entrée sur « Enregistrer » sans index a annoncé la consigne de renseigner la date et au moins un index. Le bouton a conservé le focus. |
+| Relevés, enregistrement réussi | Après saisie de 2 700 kWh dans « Import T1 », le formulaire a affiché « Enregistré. » et l'historique est passé à 77 lignes. Le focus est revenu au document. Orca a annoncé « Page 1 / 4 (77 relevés) » sans lire le message de confirmation dans ce passage. |
+| Historique des relevés | Tab a atteint le groupe « Électricité Historique des relevés ». Orca a lu les en-têtes et les données de la première page, dont le nouvel index de 2 700 kWh. Après Entrée sur « Suivant », Orca a annoncé « Page 2 / 4 (77 relevés) » et le bouton a conservé le focus. |
+| Tableau de bord, panneaux et période | Tab a atteint « Rapport annuel global ». Début a sélectionné le panneau « Électricité » et Orca a lu son résumé de consommation et de coût. Entrée sur « Mois précédent » a conservé le focus et affiché « Novembre 2026 » et 27,00 €. Orca n'a annoncé ni la nouvelle période ni le montant pendant la mise à jour. |
+| Tableau de bord, graphique | Tab a atteint les boutons « 30J » et « 1 AN ». Après activation de « 1 AN », la lecture a poursuivi vers le bas de page sans restituer les valeurs du graphique. Le tracé électrique sur 30 jours était rendu dans un `canvas` sans nom accessible ni contenu de remplacement. |
+
+Les obstacles relevés pour un correctif sont la perte de focus et
+l'annonce manquante après une saisie réussie, la mise à jour silencieuse
+de la période et du coût, et l'accès aux valeurs du graphique. Le retour
+après connexion avec un fournisseur de production reste à vérifier.
