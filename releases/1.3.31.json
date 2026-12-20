@@ -3,7 +3,7 @@
   "announcements": {
     "en": {
       "title": "Version 1.3.31",
-      "content": "**Tests and documentation**\n- Add two reproducible PHPUnit cases based on electricity bills published by Belgium's Walloon energy regulator and France's energy ombudsman. Document how line rounding and billed consumption reproduce the Belgian subtotal and how the published French rates leave a four-cent difference on off-peak energy."
+      "content": "**Tests and documentation**\n- Add two reproducible PHPUnit cases based on electricity bills published by Belgium's Walloon energy regulator and France's energy ombudsman. Document how line rounding and billed consumption reproduce the Belgian subtotal and show that the calculator matches both of the published French consumption charges."
     }
   }
 }

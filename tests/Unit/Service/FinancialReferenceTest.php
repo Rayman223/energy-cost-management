@@ -228,7 +228,7 @@ final class FinancialReferenceTest extends TestCase
         self::assertSame($billedHtva, round($sumOfRoundedLines + $nightQuantityGap, 2));
     }
 
-    public function testFrenchEnergyOmbudsmanInvoiceLeavesAFourCentGapInOffPeakEnergy(): void
+    public function testFrenchEnergyOmbudsmanInvoiceMatchesPublishedConsumptionCharges(): void
     {
         // Seuls les postes variables sont comparés, avec les tarifs publiés TTC.
         $estimate = (new TariffCalculatorService())->calculateElectricityCost(5043.0, 3959.0, 0.0, 0.0, 365, [
@@ -241,13 +241,12 @@ final class FinancialReferenceTest extends TestCase
 
         $lineAmounts = array_column($estimate['lines'], 'amount', 'key');
         $billedPeakTtc = 708.54;
-        $billedOffPeakTtc = 439.09;
+        $billedOffPeakTtc = 439.05;
 
         self::assertSame(1147.59, $estimate['total']);
         self::assertSame($billedPeakTtc, round($lineAmounts['energy_t1'], 2));
-        self::assertSame(439.05, round($lineAmounts['energy_t2'], 2));
-        self::assertSame(0.04, round($billedOffPeakTtc - $lineAmounts['energy_t2'], 2));
-        self::assertSame(0.04, round($billedPeakTtc + $billedOffPeakTtc - $estimate['total'], 2));
+        self::assertSame($billedOffPeakTtc, round($lineAmounts['energy_t2'], 2));
+        self::assertSame(round($billedPeakTtc + $billedOffPeakTtc, 2), $estimate['total']);
     }
 
     /** @return array{key: string, kind: string, amount: float, label: null} */

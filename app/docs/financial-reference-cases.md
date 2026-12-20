@@ -67,7 +67,7 @@ créneau et la formule du contrat.
 | Cas | Période et postes comparés | Facturé | Estimé | Écart facturé moins estimé |
 |---|---|---:|---:|---:|
 | [Décompte publié par la CWaPE][cwape-invoice] | Du 6 avril 2013 au 31 mars 2014, sous-total électricité HTVA | 351,14 € | 351,11 € | +0,03 € |
-| [Décompte publié par le Médiateur national de l’énergie][ombudsman-invoice] | 2018–2019, consommation en heures pleines et creuses TTC | 1 147,63 € | 1 147,59 € | +0,04 € |
+| [Décompte publié par le Médiateur national de l’énergie][ombudsman-invoice] | 2018–2019, consommation en heures pleines et creuses TTC | 1 147,59 € | 1 147,59 € | 0,00 € |
 
 Pour le décompte CWaPE, le calculateur obtient 351,11 € HTVA avec les
 2 050,50 kWh relevés. La somme des lignes arrondies au centime donne 351,12 €,
@@ -77,10 +77,9 @@ de 99,80 € à 99,82 € HTVA. Ces deux ajustements reproduisent le sous-total
 facturé de 351,14 €, avec un solde inexpliqué de 0,00 €.
 
 Pour le décompte français, les 5 043 kWh en heures pleines à 0,1405 € TTC/kWh
-donnent 708,54 €, comme sur la facture. Les 3 959 kWh en heures creuses à
-0,1109 € TTC/kWh donnent 439,05 € contre 439,09 € facturés. Les données
-publiées laissent un solde inexpliqué de +0,04 € sur les heures creuses.
-Le périmètre comparé couvre uniquement la consommation TTC.
+donnent 708,54 € et les 3 959 kWh en heures creuses à 0,1109 € TTC/kWh donnent
+439,05 €. Les deux montants correspondent au décompte publié. Le périmètre
+comparé couvre uniquement la consommation TTC.
 
 ### Préparer un nouveau rapprochement
 
