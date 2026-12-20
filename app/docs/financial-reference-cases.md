@@ -56,7 +56,33 @@ La facture synthétique arrondit chaque ligne à 0,61 € pour un total de 1,22 
 L’application arrondit la somme brute à 1,21 €. Le rapprochement affiche
 un écart de **+0,01 €** (facturé moins estimé).
 
-Le rapprochement de factures réelles reste à réaliser dans l’[issue #169][issue].
+### Décomptes publiés
+
+Les deux cas publics du [test PHPUnit de référence][reference-test] rejouent
+les postes comparables dans le calculateur tarifaire avec les prix unitaires
+publiés. Les sources donnent les quantités de la période et les montants
+facturés. Un rejeu de l’indexation horaire demanderait aussi les relevés par
+créneau et la formule du contrat.
+
+| Cas | Période et postes comparés | Facturé | Estimé | Écart facturé moins estimé |
+|---|---|---:|---:|---:|
+| [Décompte publié par la CWaPE][cwape-invoice] | Du 6 avril 2013 au 31 mars 2014, sous-total électricité HTVA | 351,14 € | 351,11 € | +0,03 € |
+| [Décompte publié par le Médiateur national de l’énergie][ombudsman-invoice] | 2018–2019, consommation en heures pleines et creuses TTC | 1 147,59 € | 1 147,59 € | 0,00 € |
+
+Pour le décompte CWaPE, le calculateur obtient 351,11 € HTVA avec les
+2 050,50 kWh relevés. La somme des lignes arrondies au centime donne 351,12 €,
+soit un premier écart de +0,01 €. Pour la ligne énergie de nuit, le passage de
+2 050,50 kWh relevés à 2 051 kWh affichés sur la facture fait passer le montant
+de 99,80 € à 99,82 € HTVA. Ces deux ajustements reproduisent le sous-total
+facturé de 351,14 €, avec un solde inexpliqué de 0,00 €.
+
+Pour le décompte français, les 5 043 kWh en heures pleines à 0,1405 € TTC/kWh
+donnent 708,54 € et les 3 959 kWh en heures creuses à 0,1109 € TTC/kWh donnent
+439,05 €. Les deux montants correspondent au décompte publié. Le périmètre
+comparé couvre uniquement la consommation TTC.
+
+### Préparer un nouveau rapprochement
+
 Pour chaque facture, préparer un relevé anonymisé des données utiles au rejeu.
 
 1. Relever les bornes de la période, le fuseau, la devise et les lignes facturées
@@ -77,12 +103,9 @@ Pour chaque facture, préparer un relevé anonymisé des données utiles au reje
    hors périmètre. Reporter tout solde inexpliqué. Garder le motif lorsqu’une
    période est écartée du rapprochement.
 
-| Cas anonymisé | Période et postes comparés | Facturé TTC | Estimé TTC | Écart TTC | Explication et solde inexpliqué |
-|---|---|---:|---:|---:|---|
-| Arrondi par ligne (synthétique) | Juin 2026, part énergie | 1,22 € | 1,21 € | +0,01 € | +0,01 € dû à l’arrondi par ligne, solde 0,00 € |
-
 [dates]: date-bounds.md
 [load-profiles]: entsoe-dynamic-prices.md#6-bis-importer-un-profil-de-charge-rlp
 [rounding-test]: ../../tests/Unit/Service/TariffCalculatorServiceTest.php
 [reference-test]: ../../tests/Unit/Service/FinancialReferenceTest.php
-[issue]: https://github.com/Rayman223/energy-cost-management/issues/169
+[cwape-invoice]: https://www.cwape.be/sites/default/files/cwape-documents/3184.pdf#page=234
+[ombudsman-invoice]: https://www.energie-mediateur.fr/wp-content/uploads/2021/05/d2020-20961_recommandation.pdf#page=2
