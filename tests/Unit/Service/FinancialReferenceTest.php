@@ -185,6 +185,77 @@ final class FinancialReferenceTest extends TestCase
         self::assertSame(0.01, $row['gap']);
     }
 
+    public function testCwapeInvoiceDifferenceCanBeReproducedWithLineRoundingAndBilledQuantity(): void
+    {
+        $calculator = new TariffCalculatorService();
+        $nightEnergy = self::tariffLine('energy_t2', ComponentKind::EnergyT2, 0.048669);
+        $estimate = $calculator->calculateElectricityCost(0.0, 2050.50, 0.0, 0.0, 360, [
+            // Le décompte publié fournit les tarifs et les montants HTVA.
+            'vat_rate' => 0.0,
+            'lines' => [
+                self::tariffLine('supplier_subscription', ComponentKind::FixedAnnual, 50.00),
+                $nightEnergy,
+                self::tariffLine('green_energy', ComponentKind::PerKwh, 0.0150305),
+                self::tariffLine('transport_t2', ComponentKind::PerKwhT2, 0.030373),
+                self::tariffLine('distribution_t2', ComponentKind::PerKwhT2, 0.039946),
+                self::tariffLine('metering', ComponentKind::FixedAnnual, 15.44),
+                self::tariffLine('energy_contribution', ComponentKind::PerKwh, 0.0019088),
+                self::tariffLine('federal_contribution', ComponentKind::PerKwh, 0.0030773),
+                self::tariffLine('regional_contribution', ComponentKind::PerKwh, 0.0007500),
+            ],
+        ]);
+        $nightAtBilledQuantity = $calculator->calculateElectricityCost(0.0, 2051.0, 0.0, 0.0, 360, [
+            'vat_rate' => 0.0,
+            'lines' => [$nightEnergy],
+        ]);
+
+        $roundedLines = array_map(
+            static fn (float $amount): float => round($amount, 2),
+            array_column($estimate['lines'], 'amount', 'key'),
+        );
+        $billedHtva = 351.14;
+        $sumOfRoundedLines = round(array_sum($roundedLines), 2);
+        $lineRoundingGap = round($sumOfRoundedLines - $estimate['htva'], 2);
+        $nightQuantityGap = round($nightAtBilledQuantity['htva'] - $roundedLines['energy_t2'], 2);
+
+        self::assertSame(351.11, $estimate['htva']);
+        self::assertSame(351.12, $sumOfRoundedLines);
+        self::assertSame(99.80, $roundedLines['energy_t2']);
+        self::assertSame(99.82, $nightAtBilledQuantity['htva']);
+        self::assertSame(0.01, $lineRoundingGap);
+        self::assertSame(0.02, $nightQuantityGap);
+        self::assertSame(0.03, round($billedHtva - $estimate['htva'], 2));
+        self::assertSame($billedHtva, round($sumOfRoundedLines + $nightQuantityGap, 2));
+    }
+
+    public function testFrenchEnergyOmbudsmanInvoiceLeavesAFourCentGapInOffPeakEnergy(): void
+    {
+        // Seuls les postes variables sont comparés, avec les tarifs publiés TTC.
+        $estimate = (new TariffCalculatorService())->calculateElectricityCost(5043.0, 3959.0, 0.0, 0.0, 365, [
+            'vat_rate' => 0.0,
+            'lines' => [
+                self::tariffLine('energy_t1', ComponentKind::EnergyT1, 0.1405),
+                self::tariffLine('energy_t2', ComponentKind::EnergyT2, 0.1109),
+            ],
+        ]);
+
+        $lineAmounts = array_column($estimate['lines'], 'amount', 'key');
+        $billedPeakTtc = 708.54;
+        $billedOffPeakTtc = 439.09;
+
+        self::assertSame(1147.59, $estimate['total']);
+        self::assertSame($billedPeakTtc, round($lineAmounts['energy_t1'], 2));
+        self::assertSame(439.05, round($lineAmounts['energy_t2'], 2));
+        self::assertSame(0.04, round($billedOffPeakTtc - $lineAmounts['energy_t2'], 2));
+        self::assertSame(0.04, round($billedPeakTtc + $billedOffPeakTtc - $estimate['total'], 2));
+    }
+
+    /** @return array{key: string, kind: string, amount: float, label: null} */
+    private static function tariffLine(string $key, ComponentKind $kind, float $amount): array
+    {
+        return ['key' => $key, 'kind' => $kind->value, 'amount' => $amount, 'label' => null];
+    }
+
     private function grid(
         int $id,
         string $from,
