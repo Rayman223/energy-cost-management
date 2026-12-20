@@ -365,7 +365,8 @@ return [
     'meter.page_prev' => 'Précédent',
     'meter.page_next' => 'Suivant',
     'meter.page_status' => 'Page {page} / {pages} ({total} relevés)',
-    'meter.saved_elsewhere' => '✓ Enregistré — le relevé est antidaté, il figure sur une page suivante.',
+    'meter.saved_elsewhere' => '✓ Enregistré. Le relevé ne figure pas sur la page affichée.',
+    'meter.saved_refresh_failed' => '✓ Relevé enregistré. Impossible d’actualiser l’historique.',
 
     'common.theme' => 'Changer de thème',
 'common.discord' => 'Rejoindre le Discord',
@@ -575,6 +576,17 @@ return [
     'dash.chart.solar'     => 'Production PV',
     'dash.chart.gas'       => 'Conso gaz (m³)',
     'dash.chart.water'     => 'Conso eau (m³)',
+    'dash.status.result' => '{energy} — {period}. {result}',
+    'dash.status.volume' => '{volume} m³. Coût indisponible sans tarif.',
+    'dash.status.year' => 'Mois avec données : {available}. Sans données : {missing}. Erreurs de chargement : {errors}.',
+    'dash.chart.show' => 'Afficher les données du graphique',
+    'dash.chart.days' => '30 jours',
+    'dash.chart.hint' => 'Les valeurs sont disponibles dans le tableau dépliant sous le graphique.',
+    'dash.chart.fallback' => 'Graphique indisponible. Consultez le tableau ci-dessous.',
+    'dash.chart.date' => 'Date',
+    'dash.chart.partial' => '{date} (mois partiel)',
+    'dash.chart.missing' => 'Indisponible',
+    'dash.chart.empty' => 'Aucune donnée pour cette période.',
 
     'dash.water.projection' => '(projection fin de mois)',
 

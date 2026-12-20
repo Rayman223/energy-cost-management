@@ -1,0 +1,292 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { execFileSync } = require('node:child_process');
+const { resolve } = require('node:path');
+const vm = require('node:vm');
+
+const root = resolve(__dirname, '../..');
+const source = readFileSync(resolve(root, 'app/public/assets/js/dashboard.js'), 'utf8');
+const catalog = JSON.parse(execFileSync('php', ['-r',
+  'echo json_encode(require $argv[1]);', resolve(root, 'app/translations/fr.php')]));
+const cost = total => ({ available: true, cost: { total, lines: [] }, days: 30 });
+const tick = () => new Promise(setImmediate);
+
+function dashboard({ year = 2026, month = 1, chart = 'ok' } = {}) {
+  const elements = new Map(), pending = [], timers = [], plots = [];
+  let active, activate;
+  function node(id = '') {
+    const selectors = new Map();
+    const el = {
+      id, style: {}, dataset: {}, children: [], changes: [], offsetHeight: 200,
+      classList: { add() {}, remove() {}, toggle() {} },
+      setAttribute(key, value) { this[key] = value; },
+      getAttribute(key) { return this[key]; },
+      addEventListener(type, handler) { this[type] = handler; },
+      focus() { active = this; },
+      getContext() { return this; },
+      appendChild(child) { this.children.push(child); return child; },
+      replaceChildren(...children) { this.children = children; },
+      set innerHTML(value) { this.html = value; this.children = []; },
+      get innerHTML() { return this.html; },
+      set textContent(value) {
+        this.children = [];
+        this.text = value;
+        if (value) this.changes.push(value);
+      },
+      get textContent() { return this.text || ''; },
+      createCaption() { return this.caption = node(); },
+      createTHead() { return this.head = node(); },
+      createTBody() { return this.body = node(); },
+      insertRow() { return this.appendChild(node()); },
+      insertCell() { return this.appendChild(node()); },
+      querySelector(selector) {
+        if (!selectors.has(selector)) selectors.set(selector, node());
+        return selectors.get(selector);
+      },
+    };
+    return el;
+  }
+  function get(id) {
+    if (['annual-nav-label', 'annual-content', 'dashboard-data'].includes(id)) return null;
+    if (!elements.has(id)) elements.set(id, node(id));
+    return elements.get(id);
+  }
+  const context = {
+    APP_LOCALE: 'fr', __I18N__: catalog, addEventListener() {},
+    document: {
+      body: node(), documentElement: { style: {}, clientHeight: 700 }, createElement: node,
+      getElementById: get, querySelectorAll: () => [],
+    },
+    scrollY: 0,
+    MutationObserver: class { observe() {} },
+    getComputedStyle: () => ({ getPropertyValue: () => '#111' }),
+    initTabs(_, onActivate) { activate = onActivate; return true; },
+    afterPageUpdate(fn) { timers.push(fn); },
+    fetch(url) {
+      return new Promise((resolve, reject) => pending.push({
+        url, reject, finish: (data, ok = true) => resolve({ ok, json: async () => data }),
+      }));
+    },
+  };
+  if (chart !== 'missing') {
+    context.Chart = class {
+      constructor(canvas, config) {
+        if (chart === 'broken') throw new Error('test');
+        plots.push({ canvas, ...config });
+      }
+      destroy() { plots.pop(); }
+    };
+  }
+  for (const [kind, canvas] of [['electricity', 'energyChart'], ['gas', 'gasChart'], ['water', 'waterChart']]) {
+    const prefix = kind === 'electricity' ? '' : kind.toUpperCase() + '_';
+    context[`__INIT_${prefix}YEAR__`] = year;
+    context[`__INIT_${prefix}MONTH__`] = month;
+    context[`__INIT_${prefix}COST__`] = cost(0);
+    get('dashboard-' + kind + '-title').textContent = catalog['meters.energy.' + kind];
+    get(canvas).parentElement = node();
+    get(canvas + '-title').textContent = catalog['dash.history.' + kind];
+  }
+  context.window = context;
+  vm.runInNewContext(source, context);
+  return { get, pending, plots, context, active: () => active, activate: kind => activate(get('dashboard-' + kind)),
+    flush: async () => { await tick(); timers.splice(0).forEach(fn => fn()); } };
+}
+
+for (const [kind, prefix, mode] of [
+  ['electricity', '', 'setNavMode'], ['gas', 'gas-', 'setGasNavMode'], ['water', 'water-', 'setWaterNavMode'],
+]) {
+  test(`${kind}: December, January from cache, focus at bounds and late responses`, async () => {
+    const { get, pending, active, flush } = dashboard();
+    const prev = get(prefix + 'nav-prev'), next = get(prefix + 'nav-next');
+    const status = get(prefix + 'cost-status');
+    prev.click();
+    assert.match(pending[0].url, /year=2025&month=12/);
+    pending[0].finish(cost(27));
+    await flush();
+    assert.ok(status.textContent.startsWith(catalog['meters.energy.' + kind]));
+    assert.match(status.textContent, /Décembre 2025.*27,00\s€/);
+    next.focus();
+    next.click();
+    next.click();
+    await flush();
+    assert.equal(active(), next);
+    assert.equal(pending.length, 1);
+    assert.equal(next['aria-disabled'], 'true');
+    assert.match(status.textContent, /Janvier 2026.*0,00\s€/);
+    prev.click();
+    prev.click();
+    pending[2].finish({ available: false, reason_key: 'dash.reason.no_data_month' });
+    await flush();
+    pending[1].finish(cost(99));
+    await flush();
+    assert.equal(status.changes.length, 3);
+    assert.match(status.textContent, /Novembre 2025/);
+    assert.ok(status.textContent.includes(catalog['dash.reason.no_data_month']));
+    assert.doesNotMatch(get(prefix + 'cost-content').innerHTML, /99,00/);
+    prev.click();
+    pending[3].finish({}, false);
+    await flush();
+    assert.ok(status.textContent.includes(catalog['dash.load_error']));
+    prev.click();
+    pending[4].reject(new Error());
+    await flush();
+    assert.ok(status.textContent.includes(catalog['dash.load_error']));
+  });
+
+  test(`${kind}: annual summary, future months, modes and inactive panels`, async () => {
+    const { get, pending, context, flush, activate, active } = dashboard({ month: 3 });
+    const status = get(prefix + 'cost-status');
+    const grid = get(prefix + 'year-overview-grid');
+    get(prefix + 'nav-prev').click();
+    context[mode]('year');
+    assert.equal(grid.children[3].disabled, true);
+    pending[1].finish(cost(5));
+    pending[2].finish({}, false);
+    await flush();
+    pending[0].finish(cost(99));
+    await flush();
+    assert.equal(status.changes.length, 1);
+    assert.match(status.textContent, /2026.*2.*0.*1/);
+    grid.children[0].click();
+    assert.equal(active(), get(prefix + 'mode-month'));
+    pending[3].finish(cost(17));
+    await tick();
+    activate('annual');
+    await flush();
+    assert.equal(status.changes.length, 1);
+    assert.match(get(prefix + 'nav-label').textContent, /Janvier/);
+    context[mode]('year');
+    context[mode]('month');
+    pending[4].finish(cost(99));
+    pending[5].finish(cost(12));
+    await flush();
+    assert.match(status.textContent, /Janvier 2026.*12,00/);
+    assert.equal(status.changes.length, 2);
+  });
+}
+
+test('Water without tariff announces the volume and the lower boundary stops navigation', async () => {
+  const { get, pending, flush } = dashboard({ year: 2000, month: 2 });
+  get('water-nav-prev').click();
+  get('water-nav-prev').click();
+  assert.equal(pending.length, 1);
+  pending[0].finish({ available: true, delta_m3: 1.125 });
+  await flush();
+  assert.match(get('water-cost-status').textContent, /1,125 m³.*sans tarif/);
+});
+
+const rows = [
+  { day: '2026-01-02', import_t1: 0, import_t2: 1.25, export_t1: 1, export_t2: 3, solar: null },
+  { day: '2026-01-03', import_t1: 2, import_t2: null, solar: 0 },
+];
+const cells = row => row.children.map(cell => cell.textContent);
+
+for (const chart of ['ok', 'missing', 'broken']) {
+  test(`Electricity table is independent of Chart.js (${chart}) and shares its series`, async () => {
+    const { activate, get, pending, plots, flush } = dashboard({ chart });
+    activate('electricity');
+    assert.equal(pending.length, 1);
+    assert.match(pending[0].url, /chart_data&days=30/);
+    pending[0].finish(rows);
+    await flush();
+    const table = get('energyChart-data').children[0];
+    assert.match(table.caption.textContent, /électricité.*30 jours/);
+    assert.equal(table.head.children[0].children[1].scope, 'col');
+    assert.match(cells(table.head.children[0])[1], /kWh/);
+    assert.equal(table.body.children[0].children[0].scope, 'row');
+    assert.deepEqual(cells(table.body.children[0]), ['2 janvier 2026', '0', '1,25', '4', 'Indisponible']);
+    assert.deepEqual(cells(table.body.children[1]), ['3 janvier 2026', '2', 'Indisponible', 'Indisponible', '0']);
+    assert.equal(get('energyChart').parentElement.hidden, chart !== 'ok');
+    if (chart === 'ok') {
+      assert.deepEqual(Array.from(plots[0].data.datasets, series => Array.from(series.data)),
+        [[0, 2], [1.25, null], [4, null], [null, 0]]);
+    }
+  });
+}
+
+test('Changing the range discards late results, stale values and empty series', async () => {
+  const { context, get, pending, plots, flush } = dashboard();
+  context.loadChart('electricity', 30);
+  context.loadChart('electricity', 365);
+  assert.match(pending[1].url, /electricity_monthly_series&months=12/);
+  pending[1].finish([{ ...rows[0], month: '2026-01', partial: true }]);
+  await flush();
+  pending[0].finish(rows);
+  await flush();
+  const data = get('energyChart-data');
+  assert.equal(get('btn-365')['aria-pressed'], 'true');
+  assert.equal(get('btn-30')['aria-pressed'], 'false');
+  assert.match(get('energyChart-description').textContent, /1 an/);
+  assert.match(cells(data.children[0].body.children[0])[0], /janvier 2026 .*partiel/);
+  assert.equal(plots[0].data.datasets.length, 3);
+  context.loadChart('electricity', 30);
+  assert.equal(data.children.length, 0);
+  assert.equal(plots.length, 0);
+  pending[2].finish([]);
+  await flush();
+  assert.equal(data.textContent, catalog['dash.chart.empty']);
+});
+
+for (const kind of ['gas', 'water']) {
+  test(`${kind}: volumes, retry and cached ranges`, async () => {
+    const { context, get, pending, plots, flush, activate } = dashboard();
+    activate(kind);
+    const data = get(kind + 'Chart-data');
+    pending[0].finish([{ month: '2025-11', delta_m3: null }, { month: '2025-12', delta_m3: 0 }]);
+    await flush();
+    assert.match(cells(data.children[0].head.children[0])[1], /m³/);
+    assert.equal(cells(data.children[0].body.children[0])[1], 'Indisponible');
+    assert.deepEqual(Array.from(plots[0].data.datasets[0].data), [null, 0]);
+    context.loadChart(kind, 24);
+    pending[1].finish({}, false);
+    await flush();
+    assert.equal(data.textContent, catalog['dash.load_error']);
+    context.loadChart(kind, 24);
+    assert.ok(pending[2].url.endsWith(kind + '_monthly_series&months=24'));
+    pending[2].finish([{ month: '2025-12', delta_m3: 2.123, partial: true }]);
+    await flush();
+    assert.equal(cells(data.children[0].body.children[0])[1], '2,123');
+    context.loadChart(kind, 12);
+    assert.equal(pending.length, 3);
+    assert.equal(get(kind + '-btn-12')['aria-pressed'], 'true');
+    assert.equal(data.children[0].body.children.length, 2);
+  });
+}
+
+test('Delayed announcements avoid the header clock update', () => {
+  const timers = [];
+  let tickClock, now = 1000, announcements = 0;
+  const header = readFileSync(resolve(root, 'app/public/assets/js/header.js'), 'utf8');
+  const context = {
+    document: { getElementById: () => ({ closest: () => null }) },
+    Date: class extends Date { static now() { return now; } },
+    setInterval(fn) { tickClock = fn; },
+    setTimeout(fn, delay) { timers.push({ fn, delay }); },
+  };
+  vm.runInNewContext(header, context);
+  context.afterPageUpdate(() => announcements++);
+  assert.equal(announcements, 0);
+  now += timers[0].delay;
+  tickClock();
+  timers.shift().fn();
+  assert.equal(announcements, 0);
+  assert.ok(timers[0].delay > 100);
+  timers.shift().fn();
+  assert.equal(announcements, 1);
+});
+
+test('A later cached volume selection wins over a delayed error', async () => {
+  const { context, get, pending, plots, flush, activate } = dashboard();
+  activate('gas');
+  pending[0].finish([{ month: '2025-12', delta_m3: 1.125 }]);
+  await flush();
+  context.loadChart('gas', 24);
+  context.loadChart('gas', 12);
+  pending[1].reject(new Error());
+  await flush();
+  assert.equal(get('gas-btn-12')['aria-pressed'], 'true');
+  assert.match(get('gasChart-description').textContent, /12 mois/);
+  assert.equal(get('gasChart-data').children[0].body.children.length, 1);
+  assert.equal(plots[0].data.datasets[0].data[0], 1.125);
+});

@@ -44,7 +44,20 @@ function twinFeedbackId(id) {
     : id.replace('-feedback', '-del-feedback');
 }
 
-function setFeedback(id, text, cls = '') {
+// Une nouvelle action sur le formulaire ou l’historique annule une
+// confirmation qui attend encore la fin du rendu.
+const feedbackVersions = new Map();
+
+function setFeedback(id, text, cls = '', afterRender = false) {
+  const channel = id.split('-')[0];
+  const version = (feedbackVersions.get(channel) || 0) + 1;
+  feedbackVersions.set(channel, version);
+  if (afterRender) {
+    afterPageUpdate(() => {
+      if (feedbackVersions.get(channel) === version) setFeedback(id, text, cls);
+    });
+    return;
+  }
   const feedback = document.getElementById(id);
   if (!feedback) return;
   const twin = document.getElementById(twinFeedbackId(id));
@@ -148,6 +161,10 @@ function syncClosedState(prefix) {
 
   const btn = document.getElementById(`${prefix}-btn`);
   if (btn) {
+    // La date reste modifiable même lorsque la fermeture interdit la saisie.
+    if (blocked && document.activeElement === btn) {
+      document.getElementById(`${prefix}-date`)?.focus();
+    }
     btn.disabled = blocked;
   }
   valueFieldsOf(prefix).forEach((field) => {
@@ -277,9 +294,12 @@ function keepFocusInPager(prev, next) {
 
 // Charge une page et rend le tableau. `page` par défaut : celle affichée
 // (rechargement en place) ; la navigation passe la page visée. Renvoie la
-// réponse, ou null si le chargement a échoué ou a été dépassé par un plus récent.
-async function loadHistory(prefix, action, emptyLabel, render = renderReadings, page = pageState[prefix], extraQuery = '') {
+// réponse, null en cas d’échec et undefined si une autre demande a pris le relais.
+async function loadHistory(prefix, action, emptyLabel, render = renderReadings, page = pageState[prefix], extraQuery = '', announcePage = false) {
   const seq = ++loadSeq[prefix];
+  // La pagination n’annonce que les changements demandés par l’utilisateur.
+  document.getElementById(`${prefix}-pager`)?.querySelector('[data-page-status]')
+    ?.setAttribute('aria-live', announcePage ? 'polite' : 'off');
   try {
     const res = await fetch(`api?action=${action}&page=${page}&per_page=${PER_PAGE}${extraQuery}`);
     const data = await res.json();
@@ -287,7 +307,8 @@ async function loadHistory(prefix, action, emptyLabel, render = renderReadings, 
     // sans ce test, la réponse la plus lente écraserait la plus récente et le
     // tableau afficherait une page en arrière. On ignore tout ce qui n'est plus
     // le dernier chargement demandé — ni rendu, ni mémorisation.
-    if (seq !== loadSeq[prefix]) return null;
+    if (seq !== loadSeq[prefix]) return;
+    if (!res.ok || !Array.isArray(data?.items)) return null;
 
     // Le serveur ramène une page hors borne à la dernière page non vide (dernier
     // relevé d'une page supprimé, p. ex.) : l'état local se réaligne dessus,
@@ -298,7 +319,7 @@ async function loadHistory(prefix, action, emptyLabel, render = renderReadings, 
     const moved  = served !== pageState[prefix];
     pageState[prefix] = served;
 
-    render(`${prefix}-tbody`, Array.isArray(data.items) ? data.items : [], emptyLabel, data);
+    render(`${prefix}-tbody`, data.items, emptyLabel, data);
     renderPager(prefix, Number(data.total) || 0, Number(data.per_page) || PER_PAGE);
 
     // Le tableau vit dans une boîte scrollable (max-height 420px) : sans remise à
@@ -309,16 +330,7 @@ async function loadHistory(prefix, action, emptyLabel, render = renderReadings, 
 
     return data;
   } catch (e) {
-    return null; /* keep placeholder */
-  }
-}
-
-// Un relevé antidaté n'atterrit pas forcément sur la première page : sans ce
-// signal, l'enregistrement paraîtrait sans effet (« ✓ Enregistré » et un tableau
-// inchangé). `rows` est la page rechargée après la saisie.
-function feedbackForSavedReading(feedbackId, rows, readingAt) {
-  if (Array.isArray(rows) && !rows.some((r) => r.reading_at === readingAt)) {
-    setFeedback(feedbackId, tr('savedElsewhere', '✓ Saved — the reading is older than this page.'), 'ok');
+    return seq === loadSeq[prefix] ? null : undefined;
   }
 }
 
@@ -380,108 +392,90 @@ function renderElectricityReadings(tbodyId, rows, emptyLabel, data) {
   ).join('');
 }
 
-const loadElectricityHistory = (page) =>
+const loadElectricityHistory = (page, announce) =>
   loadHistory(
     'electricity', 'electricity_history', tr('emptyElectricity', 'No electricity reading recorded.'),
-    renderElectricityReadings, page, `&meter_id=${meterTarget('electricity')}`
+    renderElectricityReadings, page, `&meter_id=${meterTarget('electricity')}`, announce
   );
 
-async function submitUtility(prefix, action) {
+// Verrou par formulaire : aria-disabled garde le bouton dans le parcours
+// clavier, mais ne bloque ni le clic ni l’activation par Entrée ou Espace.
+const saving = new Set();
+
+async function submitReading(prefix) {
   const btn = document.getElementById(`${prefix}-btn`);
-  const { date, at, timestamp } = readingAt(prefix);
-  const value = parseFloat(document.getElementById(`${prefix}-value`)?.value || '');
+  if (!btn || btn.disabled || saving.has(prefix)) return;
+
   const feedbackId = `${prefix}-feedback`;
-
+  const { date, at, timestamp } = readingAt(prefix);
+  const target = () => closureSelect(prefix)?.value || '';
+  const selected = target();
+  const payload = { reading_at: timestamp, [prefix === 'battery' ? 'battery_id' : 'meter_id']: selected };
+  const fields = valueFieldsOf(prefix);
+  const values = fields.map(field => field.value);
   setFeedback(feedbackId, '');
-  if (!date || !isValidIndex(value)) {
-    setFeedback(feedbackId, tr('invalidUtility', '⚠ Enter a date and a valid value.'), 'err');
-    return;
-  }
-
-  btn.disabled = true;
-  const oldText = btn.textContent;
-  btn.textContent = tr('sending', 'Sending…');
-  try {
-    const res = await fetch(`api?action=${action}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ counter_m3: value, reading_at: timestamp, meter_id: meterTarget(prefix) }),
-    });
-    const data = await res.json();
-    if (data.ok) {
-      setFeedback(feedbackId, tr('saved', '✓ Saved.'), 'ok');
-      markMeterDeclared(prefix);
-      document.getElementById(`${prefix}-value`).value = '';
-      // Retour en page 1 : le cas courant est un relevé du jour, donc en tête.
-      const reloaded = await RELOADERS[prefix](1);
-      feedbackForSavedReading(feedbackId, reloaded && reloaded.items, at);
-    } else {
-      setFeedback(feedbackId, `✗ ${data.error || tr('unknownError', 'Unknown error.')}`, 'err');
+  for (const [i, raw] of values.entries()) {
+    if (raw === '') continue;
+    const value = Number(raw);
+    if (!isValidIndex(value)) {
+      setFeedback(feedbackId, tr('invalidUtility', '⚠ Enter a date and a valid value.'), 'err');
+      return;
     }
-  } catch (e) {
-    setFeedback(feedbackId, tr('networkError', '✗ Network error.'), 'err');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = oldText;
+    const key = fields[i].id.slice(prefix.length + 1);
+    payload[key === 'value' ? 'counter_m3' : key] = value;
   }
-}
-
-async function submitElectricity() {
-  const btn = document.getElementById('electricity-btn');
-  const { date, at, timestamp } = readingAt('electricity');
-  const payload = { reading_at: timestamp, meter_id: meterTarget('electricity') };
-  let hasValue = false;
-  let invalid = false;
-
-  ELEC_KEYS.forEach((key) => {
-    const raw = document.getElementById(`electricity-${key}`)?.value || '';
-    if (raw === '') return;
-    const value = parseFloat(raw);
-    // Symétrique à submitUtility (gaz/eau) : un index négatif ou non fini
-    // bloque l'envoi côté client plutôt que de laisser le back-end le rejeter.
-    if (!isValidIndex(value)) { invalid = true; return; }
-    payload[key] = value;
-    hasValue = true;
-  });
-
-  setFeedback('electricity-feedback', '');
-  // Une valeur saisie mais invalide (négative / non finie) a sa propre erreur,
-  // pour ne pas afficher « renseigne au moins un index » alors qu'il y en a un.
-  if (invalid) {
-    setFeedback('electricity-feedback', tr('invalidUtility', '⚠ Enter a date and a valid value.'), 'err');
-    return;
-  }
-  if (!date || !hasValue) {
-    setFeedback('electricity-feedback', tr('invalidElectricity', '⚠ Enter a date and at least one electricity index.'), 'err');
+  if (!date || values.every(raw => raw === '')) {
+    const message = prefix === 'electricity'
+      ? tr('invalidElectricity', '⚠ Enter a date and at least one electricity index.')
+      : prefix === 'battery'
+        ? tr('invalidBattery', '⚠ Enter a date and at least one battery index.')
+        : tr('invalidUtility', '⚠ Enter a date and a valid value.');
+    setFeedback(feedbackId, message, 'err');
     return;
   }
 
-  btn.disabled = true;
+  saving.add(prefix);
   const oldText = btn.textContent;
+  btn.setAttribute('aria-disabled', 'true');
   btn.textContent = tr('sending', 'Sending…');
+  let saved = false;
+  const refreshFailed = () => tr('savedRefreshFailed', '✓ Saved. Could not refresh the history.');
   try {
-    const res = await fetch('api?action=electricity_entry', {
+    const res = await fetch(`api?action=${prefix}_entry`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
     const data = await res.json();
-    if (data.ok) {
-      setFeedback('electricity-feedback', tr('saved', '✓ Saved.'), 'ok');
-      markMeterDeclared('electricity');
-      ELEC_KEYS.forEach((key) => {
-        document.getElementById(`electricity-${key}`).value = '';
-      });
-      const reloaded = await loadElectricityHistory(1);
-      feedbackForSavedReading('electricity-feedback', reloaded && reloaded.items, at);
-    } else {
-      setFeedback('electricity-feedback', `✗ ${data.error || tr('unknownError', 'Unknown error.')}`, 'err');
+    if (!res.ok || !data?.ok) {
+      setFeedback(feedbackId, `✗ ${data?.error || tr('unknownError', 'Unknown error.')}`, 'err', true);
+      return;
     }
-  } catch (e) {
-    setFeedback('electricity-feedback', tr('networkError', '✗ Network error.'), 'err');
+    saved = true;
+    if (prefix !== 'battery') markMeterDeclared(prefix);
+
+    // Ne jamais effacer une nouvelle saisie ni recharger le mauvais compteur.
+    let message = tr('saved', '✓ Saved.');
+    if (target() === selected) {
+      if (readingAt(prefix).at === at && fields.every((field, i) => field.value === values[i])) {
+        fields.forEach(field => { field.value = ''; });
+      }
+      const history = await RELOADERS[prefix](1);
+      if (history === null) {
+        message = refreshFailed();
+      } else if (history && !history.items.some(row => row.reading_at === at)) {
+        message = tr('savedElsewhere', '✓ Saved. The reading is outside the visible page.');
+      }
+    }
+    setFeedback(feedbackId, message, 'ok', true);
+  } catch {
+    if (saved) setFeedback(feedbackId, refreshFailed(), 'ok', true);
+    else setFeedback(feedbackId, tr('networkError', '✗ Network error.'), 'err', true);
   } finally {
-    btn.disabled = false;
     btn.textContent = oldText;
+    btn.removeAttribute('aria-disabled');
+    saving.delete(prefix);
+    syncClosedState(prefix);
   }
 }
 
@@ -523,68 +517,6 @@ function renderBatteryReadings(tbodyId, rows, emptyLabel) {
     + delButton('data-id', r.id) + '</tr>'
   ).join('');
 }
-
-async function submitBattery() {
-  const btn = document.getElementById('battery-btn');
-  const { date, at, timestamp } = readingAt('battery');
-  const payload = { reading_at: timestamp, battery_id: batteryTarget() };
-  let hasValue = false;
-  let invalid = false;
-
-  BATTERY_KEYS.forEach((key) => {
-    const raw = document.getElementById(`battery-${key}`)?.value || '';
-    if (raw === '') return;
-    const value = parseFloat(raw);
-    if (!isValidIndex(value)) { invalid = true; return; }
-    payload[key] = value;
-    hasValue = true;
-  });
-
-  setFeedback('battery-feedback', '');
-  if (invalid) {
-    setFeedback('battery-feedback', tr('invalidUtility', '⚠ Enter a date and a valid value.'), 'err');
-    return;
-  }
-  if (!date || !hasValue) {
-    setFeedback('battery-feedback', tr('invalidBattery', '⚠ Enter a date and at least one battery index.'), 'err');
-    return;
-  }
-
-  btn.disabled = true;
-  const oldText = btn.textContent;
-  btn.textContent = tr('sending', 'Sending…');
-  try {
-    const res = await fetch('api?action=battery_entry', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (data.ok) {
-      setFeedback('battery-feedback', tr('saved', '✓ Saved.'), 'ok');
-      BATTERY_KEYS.forEach((key) => {
-        document.getElementById(`battery-${key}`).value = '';
-      });
-      const reloaded = await reloadBattery(1);
-      feedbackForSavedReading('battery-feedback', reloaded && reloaded.items, at);
-    } else {
-      setFeedback('battery-feedback', `✗ ${data.error || tr('unknownError', 'Unknown error.')}`, 'err');
-    }
-  } catch (e) {
-    setFeedback('battery-feedback', tr('networkError', '✗ Network error.'), 'err');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = oldText;
-  }
-}
-
-document.getElementById('electricity-btn')?.addEventListener('click', submitElectricity);
-document.getElementById('gas-btn')?.addEventListener('click', () => submitUtility('gas', 'gas_entry'));
-document.getElementById('water-btn')?.addEventListener('click', () => submitUtility('water', 'water_entry'));
-document.getElementById('battery-btn')?.addEventListener('click', submitBattery);
-// Changer de batterie recharge l'historique (le tableau appartient à la batterie
-// sélectionnée) et réévalue le verrou de fin de service : les deux sont câblés
-// plus bas, avec les trois fluides.
 
 // ── Suppression de relevés ──────────────────────────────────────────────────
 
@@ -643,21 +575,21 @@ function updateLatest(prefix, data) {
   }
 }
 
-const reloadUtility = async (prefix, action, emptyLabel, page) => {
+const reloadUtility = async (prefix, action, emptyLabel, page, announce) => {
   const data = await loadHistory(
-    prefix, action, emptyLabel, renderReadings, page, `&meter_id=${meterTarget(prefix)}`
+    prefix, action, emptyLabel, renderReadings, page, `&meter_id=${meterTarget(prefix)}`, announce
   );
-  // `null` = chargement obsolète (cf. loadHistory) : ne rien réécrire.
+  // Un chargement échoué ou dépassé ne modifie pas le dernier index.
   if (data) updateLatest(prefix, data);
 
   return data;
 };
 
-const reloadGas = (page) => reloadUtility('gas', 'gas_history', tr('emptyGas', 'No gas reading recorded.'), page);
-const reloadWater = (page) => reloadUtility('water', 'water_history', tr('emptyWater', 'No water reading recorded.'), page);
-const reloadBattery = (page) => loadHistory(
+const reloadGas = (page, announce) => reloadUtility('gas', 'gas_history', tr('emptyGas', 'No gas reading recorded.'), page, announce);
+const reloadWater = (page, announce) => reloadUtility('water', 'water_history', tr('emptyWater', 'No water reading recorded.'), page, announce);
+const reloadBattery = (page, announce) => loadHistory(
   'battery', 'battery_history', tr('emptyBattery', 'No battery reading recorded.'),
-  renderBatteryReadings, page, `&battery_id=${batteryTarget()}`
+  renderBatteryReadings, page, `&battery_id=${batteryTarget()}`, announce
 );
 
 const RELOADERS = { electricity: loadElectricityHistory, gas: reloadGas, water: reloadWater, battery: reloadBattery };
@@ -697,7 +629,7 @@ function wirePager(prefix) {
     const target = pageState[prefix] + (btn.hasAttribute('data-page-next') ? 1 : -1);
     if (target < 1) return;
     // La page visée n'est mémorisée qu'une fois la réponse reçue (cf. loadHistory).
-    RELOADERS[prefix](target);
+    return RELOADERS[prefix](target, true);
   });
 }
 
@@ -723,6 +655,7 @@ document.getElementById('battery-delete-all')?.addEventListener('click', () => {
 // suit la même règle — et depuis #68 le même verrou de fin de service, d'où sa
 // présence ici plutôt que dans un écouteur à part.
 ['electricity', 'gas', 'water', 'battery'].forEach((prefix) => {
+  document.getElementById(`${prefix}-btn`)?.addEventListener('click', () => submitReading(prefix));
   closureSelect(prefix)?.addEventListener('change', () => {
     syncClosedState(prefix);
     RELOADERS[prefix](1);

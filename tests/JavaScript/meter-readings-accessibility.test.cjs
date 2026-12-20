@@ -1,0 +1,166 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { resolve } = require('node:path');
+const vm = require('node:vm');
+
+const source = readFileSync(resolve(__dirname, '../../app/public/assets/js/meter-readings.js'), 'utf8');
+const response = (data, ok = true) => ({ ok, json: async () => data });
+const history = { page: 1, total: 77, per_page: 20, items: [{ reading_at: '2026-12-17 12:00:00' }] };
+
+function form(prefix, field) {
+  const elements = {};
+  const document = { getElementById: id => elements[id], activeElement: null };
+  function element(id, value = '') {
+    const attributes = new Map();
+    return elements[id] = {
+      id, value, textContent: '', disabled: false,
+      addEventListener(type, handler) { this[type] = handler; },
+      setAttribute(key, value) { attributes.set(key, value); },
+      getAttribute(key) { return attributes.get(key); },
+      hasAttribute(key) { return attributes.has(key); },
+      removeAttribute(key) { attributes.delete(key); },
+      focus() { document.activeElement = this; },
+      closest() { return this; },
+    };
+  }
+  const button = element(prefix + '-btn');
+  button.textContent = 'Save';
+  const date = element(prefix + '-date', '2026-12-17');
+  element(prefix + '-time', '12:00');
+  const input = element(prefix + '-' + field, '2700');
+  const select = element(prefix === 'battery' ? 'battery-target' : prefix + '-meter', '1');
+  select.selectedOptions = [element('option')];
+  const feedback = element(prefix + '-feedback');
+  const pager = element(prefix + '-pager');
+  pager.querySelector = selector => elements[selector];
+  const next = element('[data-page-next]');
+  next.setAttribute('data-page-next', '');
+  element('[data-page-prev]');
+  const page = element('[data-page-status]');
+  const posts = [];
+  const reloads = [];
+  let started = false;
+  function fetch(url, options) {
+    if (!started) return Promise.resolve(response(history));
+    const calls = options?.method === 'POST' ? posts : reloads;
+    return new Promise((resolve, reject) => calls.push({ resolve, reject, url, body: options && JSON.parse(options.body) }));
+  }
+  vm.runInNewContext(source, { document, window: {}, fetch, afterPageUpdate: fn => fn() });
+  started = true;
+  button.focus();
+  return { button, input, select, date, feedback, document, posts, reloads, page,
+    nextPage: () => pager.click({ target: next }) };
+}
+
+const tick = () => new Promise(setImmediate);
+for (const [prefix, field] of Object.entries({
+  electricity: 'import_t1', gas: 'value', water: 'value', battery: 'charge',
+})) {
+  test(`${prefix}: repeated activation saves once, keeps focus and only announces the save`, async () => {
+    const f = form(prefix, field);
+    const pending = f.button.click();
+    assert.equal(f.button.disabled, false);
+    assert.equal(f.button.getAttribute('aria-disabled'), 'true');
+    assert.match(f.button.textContent, /Sending/);
+    await f.button.click();
+    assert.equal(f.posts.length, 1);
+    assert.ok(f.posts[0].url.endsWith(prefix + '_entry'));
+    assert.equal(f.posts[0].body[field === 'value' ? 'counter_m3' : field], 2700);
+    f.posts[0].resolve(response({ ok: true }));
+    await tick();
+    await f.button.click();
+    assert.equal(f.posts.length, 1);
+    assert.equal(f.feedback.textContent, '');
+    f.reloads[0].resolve(response(history));
+    await pending;
+    assert.equal(f.document.activeElement, f.button);
+    assert.equal(f.button.textContent, 'Save');
+    assert.equal(f.button.hasAttribute('aria-disabled'), false);
+    assert.equal(f.feedback.textContent, '✓ Saved.');
+    assert.equal(f.input.value, '');
+    assert.match(f.page.textContent, /77/);
+    assert.equal(f.page.getAttribute('aria-live'), 'off');
+    const next = f.nextPage();
+    f.reloads[1].resolve(response({ ...history, page: 2 }));
+    await next;
+    assert.equal(f.page.getAttribute('aria-live'), 'polite');
+    assert.match(f.page.textContent, /Page 2/);
+    assert.equal(f.feedback.textContent, '✓ Saved.');
+  });
+
+  test(`${prefix}: invalid input and failed POST preserve the form`, async () => {
+    const f = form(prefix, field);
+    f.input.value = '-1';
+    await f.button.click();
+    assert.equal(f.posts.length, 0);
+    assert.match(f.feedback.textContent, /valid/);
+    f.input.value = '10';
+    const pending = f.button.click();
+    f.posts[0].resolve(response({ ok: false, error: 'Rejected' }, false));
+    await pending;
+    assert.match(f.feedback.textContent, /Rejected/);
+    assert.equal(f.input.value, '10');
+    assert.equal(f.reloads.length, 0);
+    const retry = f.button.click();
+    f.posts[1].reject(new Error());
+    await retry;
+    assert.match(f.feedback.textContent, /Network/);
+    assert.equal(f.button.disabled, false);
+    assert.equal(f.button.hasAttribute('aria-disabled'), false);
+  });
+
+  test(`${prefix}: off-page and refresh failure acknowledge the POST and preserve later edits`, async () => {
+    for (const [result, expected] of [
+      [response({ ...history, items: [] }), /outside/],
+      [response({}, false), /refresh/],
+      [response({}), /refresh/],
+    ]) {
+      const f = form(prefix, field);
+      const pending = f.button.click();
+      f.input.focus();
+      f.input.value = '42';
+      f.posts[0].resolve(response({ ok: true }));
+      await tick();
+      f.reloads[0].resolve(result);
+      await pending;
+      assert.match(f.feedback.textContent, /Saved/);
+      assert.match(f.feedback.textContent, expected);
+      assert.equal(f.input.value, '42');
+      assert.equal(f.document.activeElement, f.input);
+    }
+  });
+
+  test(`${prefix}: real closure takes precedence during a save`, async () => {
+    const f = form(prefix, field);
+    const pending = f.button.click();
+    f.select.value = '2';
+    f.select.selectedOptions[0].setAttribute('data-closed', '2026-12-17');
+    f.select.change();
+    f.posts[0].resolve(response({ ok: true }));
+    await pending;
+    assert.equal(f.button.disabled, true);
+    assert.equal(f.document.activeElement, f.date);
+    assert.equal(f.input.value, '2700');
+    assert.equal(f.reloads.length, 1);
+    await f.button.click();
+    assert.equal(f.posts.length, 1);
+    f.date.value = '2026-12-16';
+    f.date.input();
+    assert.equal(f.button.disabled, false);
+  });
+}
+
+test('A later history navigation supersedes the refresh without reporting an error', async () => {
+  const f = form('gas', 'value');
+  const pending = f.button.click();
+  f.posts[0].resolve(response({ ok: true }));
+  await tick();
+  const next = f.nextPage();
+  f.reloads[1].resolve(response({ ...history, page: 2 }));
+  await next;
+  f.reloads[0].reject(new Error());
+  await pending;
+  assert.equal(f.feedback.textContent, '✓ Saved.');
+  assert.match(f.page.textContent, /Page 2/);
+});

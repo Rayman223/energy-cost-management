@@ -229,66 +229,195 @@ function updateMonthlyLayout(update) {
   }
 }
 
-function createMonthlyCostLoader(contentId, render) {
+const NOW_YEAR = window.__INIT_YEAR__;
+const NOW_MONTH = window.__INIT_MONTH__;
+const monthNames = format => Array.from({ length: 12 }, (_, i) => {
+  const name = new Date(2000, i, 1).toLocaleDateString(APP_LOCALE, { month: format });
+  return name.charAt(0).toUpperCase() + name.slice(1);
+});
+const MONTHS_SHORT = monthNames('short');
+const MONTH_NAMES = monthNames('long');
+let panelGeneration = 0;
+
+async function fetchMonthCost(action, year, month) {
+  try {
+    const response = await fetch(`api?action=${action}&year=${year}&month=${month}`);
+    const data = await response.json();
+    const volumeOnly = action === 'water_month_cost' && !data?.cost && Number.isFinite(data?.delta_m3);
+    const validResult = data?.available === true && (Number.isFinite(data.cost?.total) || volumeOnly);
+    if (response.ok && (data?.available === false || validResult)) return data;
+    if (typeof data?.request_id === 'string' && data.request_id) {
+      return { loadError: tr('dash.load_error_reference', { reference: data.request_id }) };
+    }
+  } catch {
+    // Une panne réseau ou une réponse non JSON produit le même message public.
+  }
+  return { loadError: tr('dash.load_error') };
+}
+
+function monthResult(kind, data) {
+  if (data.loadError) return data.loadError;
+  if (!data.available) return reasonText(data, `dash.empty.${kind}_reason`);
+  if (!data.cost && kind === 'water') {
+    return tr('dash.status.volume', { volume: Number(data.delta_m3).toLocaleString(APP_LOCALE, { maximumFractionDigits: 3 }) });
+  }
+  if (data.cost?.total == null) return tr('dash.overview.cost_unavailable');
+  const cost = formatMoney(data.cost.total);
+  if (data.tariff_gap || data.dynamic_unavailable_reason_key) return tr('dash.overview.partial_cost', { cost: cost });
+  if (data.is_projection) return tr('dash.overview.projected_cost', { cost: cost });
+  return tr('dash.overview.estimated_cost', { cost: cost });
+}
+
+// Un seul numéro de demande par énergie couvre les deux modes, cache compris.
+// Le contenu d’un panneau masqué peut finir de charger, sans annonce tardive.
+function initCostNavigation(kind, initialYear, initialMonth, initialCost, render, renderCard) {
+  const prefix = kind === 'electricity' ? '' : kind + '-';
+  const action = kind === 'electricity' ? 'month_cost' : kind + '_month_cost';
+  const get = id => document.getElementById(prefix + id);
+  const content = get('cost-content');
+  const status = get('cost-status');
+  const panel = document.getElementById('dashboard-' + kind);
+  const energy = document.getElementById(`dashboard-${kind}-title`).textContent.trim();
+  const prev = get('nav-prev');
+  const next = get('nav-next');
+  const yearCache = new Map();
+  let year = initialYear, month = initialMonth, mode = 'month';
   let latestRequest = 0;
 
-  return async (cachedCost, fetchCost) => {
+  function updateNav() {
+    const annual = mode === 'year';
+    const period = annual ? String(year) : MONTH_NAMES[month - 1] + ' ' + year;
+    get('nav-label').textContent = period;
+    prev.setAttribute('aria-disabled', String(year <= 2000 && (annual || month === 1)));
+    next.setAttribute('aria-disabled', String(year >= NOW_YEAR && (annual || month >= NOW_MONTH)));
+    prev.title = annual ? tr('dash.nav.prev_year') : tr('dash.nav.prev_month');
+    next.title = annual ? tr('dash.nav.next_year') : tr('dash.nav.next_month');
+    prev.setAttribute('aria-label', prev.title);
+    next.setAttribute('aria-label', next.title);
+    for (const value of ['month', 'year']) {
+      const button = get('mode-' + value);
+      button.classList.toggle('active', mode === value);
+      button.setAttribute('aria-pressed', String(mode === value));
+    }
+    get('year-overview-wrap').classList.toggle('is-hidden', !annual);
+    content.classList.toggle('is-hidden', annual);
+    return period;
+  }
+
+  function cached(y, m) {
+    return y === initialYear && m === initialMonth ? initialCost : null;
+  }
+
+  async function loadYear(y, selected, request) {
+    const grid = get('year-overview-grid');
+    grid.innerHTML = '';
+    const pending = [];
+    for (let m = 1; m <= 12; m++) {
+      const future = y === NOW_YEAR && m > NOW_MONTH;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.disabled = future;
+      card.className = 'year-month-card' + (m === selected ? ' active' : '');
+      card.dataset.month = m;
+      card.innerHTML = `<span class="ymc-label">${MONTH_NAMES[m-1]}</span>
+        <span class="ymc-cost ymc-loading">${future ? '—' : '…'}</span>
+        <span class="ymc-kwh"></span>
+        <span class="ymc-savings"></span>
+        <span class="ymc-status ymc-nd"></span>`;
+      grid.appendChild(card);
+      if (future) continue;
+      card.addEventListener('click', () => {
+        if (request !== latestRequest) return;
+        month = m;
+        get('mode-month').focus({ preventScroll: true });
+        setMode('month');
+      });
+      const key = `${y}-${m}`;
+      const result = yearCache.get(key) || cached(y, m) || fetchMonthCost(action, y, m);
+      pending.push(Promise.resolve(result).then(data => {
+        if (request === latestRequest) {
+          if (!data.loadError) yearCache.set(key, data);
+          renderCard(card, data);
+          if (data.loadError) card.querySelector('.ymc-status').textContent = data.loadError;
+        }
+        return data;
+      }));
+    }
+    const results = await Promise.all(pending);
+    const errors = results.filter(data => data.loadError).length;
+    const available = results.filter(data => data.available).length;
+    return tr('dash.status.year', { available: available, missing: results.length - available - errors, errors: errors });
+  }
+
+  async function load() {
     const request = ++latestRequest;
-    const content = document.getElementById(contentId);
-    const finish = (update) => {
+    const generation = panelGeneration;
+    const y = year, m = month;
+    const period = updateNav();
+    status.textContent = '';
+    let result;
+    if (mode === 'year') {
+      result = await loadYear(y, m, request);
+    } else {
+      let data = cached(y, m);
+      if (!data) {
+        updateMonthlyLayout(() => {
+          if (!content.style.minHeight) content.style.minHeight = `${content.offsetHeight}px`;
+          content.innerHTML = `<div class="async-note">${tr('common.loading')}</div>`;
+        });
+        data = await fetchMonthCost(action, y, m);
+      }
       if (request !== latestRequest) return;
       updateMonthlyLayout(() => {
         content.style.minHeight = '';
-        update();
+        if (data.loadError) {
+          content.innerHTML = `<div class="async-note async-note--error">${escapeHtml(data.loadError)}</div>`;
+        } else {
+          render(data, y, m);
+        }
       });
-    };
-
-    if (cachedCost) {
-      finish(() => render(cachedCost));
-      return;
+      result = monthResult(kind, data);
     }
-
-    // Garder la hauteur du détail pendant le chargement pour éviter un saut de page.
-    updateMonthlyLayout(() => {
-      if (!content.style.minHeight) content.style.minHeight = `${content.offsetHeight}px`;
-      content.innerHTML = `<div class="async-note">${tr('common.loading')}</div>`;
+    afterPageUpdate(() => {
+      if (request === latestRequest && generation === panelGeneration && !panel.hidden) {
+        status.textContent = tr('dash.status.result', { energy: energy, period: period, result: result });
+      }
     });
+  }
 
-    try {
-      const data = await fetchCost();
-      finish(() => render(data));
-    } catch {
-      finish(() => {
-        content.innerHTML = `<div class="async-note async-note--error">${tr('dash.load_error')}</div>`;
-      });
-    }
-  };
+  function setMode(value) {
+    if (mode === value) return;
+    mode = value;
+    if (year === NOW_YEAR) month = Math.min(month, NOW_MONTH);
+    updateMonthlyLayout(load);
+  }
+
+  for (const [button, step] of [[prev, -1], [next, 1]]) {
+    button.addEventListener('click', () => {
+      if (button.getAttribute('aria-disabled') === 'true') return;
+      if (mode === 'year') year += step;
+      else {
+        month += step;
+        if (month < 1) { month = 12; year--; }
+        if (month > 12) { month = 1; year++; }
+      }
+      load();
+    });
+  }
+  updateNav();
+  render(initialCost ?? { available: false, reason: tr('dash.not_loaded') }, year, month);
+  return setMode;
 }
 
 // ── Electricity cost navigation ────────────────────────────────────────────
 (function () {
-  const _APP_LOC = (typeof window !== 'undefined' && window.APP_LOCALE) ? window.APP_LOCALE : 'fr';
-  const _cap = (str) => str.charAt(0).toUpperCase() + str.slice(1);
-  const MONTHS_SHORT = Array.from({ length: 12 }, (_, i) => _cap(new Date(2000, i, 1).toLocaleDateString(_APP_LOC, { month: 'short' })));
-  const MONTH_NAMES = Array.from({ length: 12 }, (_, i) => _cap(new Date(2000, i, 1).toLocaleDateString(_APP_LOC, { month: 'long' })));
-
-  let navYear  = window.__INIT_YEAR__;
-  let navMonth = window.__INIT_MONTH__;
-  let navMode  = 'month';
-  const NOW_YEAR  = window.__INIT_YEAR__;
-  const NOW_MONTH = window.__INIT_MONTH__;
-
   function fmtEur(v) {
     if (v === null || v === undefined) return '<span class="t-muted">—</span>';
     return formatMoney(v);
   }
 
-  function renderCostContent(data) {
+  function renderCostContent(data, navYear, navMonth) {
     const el = document.getElementById('cost-content');
-    if (data?.loadError) {
-      el.innerHTML = `<div class="async-note async-note--error">${escapeHtml(data.loadError)}</div>`;
-      return;
-    }
     if (!data || !data.available) {
       el.innerHTML = `<div class="no-tariff">
         <strong>${tr('dash.empty.electricity')}</strong>
@@ -537,68 +666,6 @@ function createMonthlyCostLoader(contentId, render) {
       ${dailyTable}`);
   }
 
-  async function fetchMonthCost(year, month) {
-    try {
-      const response = await fetch(`api?action=month_cost&year=${year}&month=${month}`);
-      const data = await response.json();
-      if (response.ok && (data?.available === false || (data?.available === true && data.cost))) return data;
-      if (typeof data?.request_id === 'string' && data.request_id) {
-        return { loadError: tr('dash.load_error_reference', { reference: data.request_id }) };
-      }
-    } catch {
-      // Une panne réseau ou une réponse non JSON produit le même message public.
-    }
-    return { loadError: tr('dash.load_error') };
-  }
-
-  const loadCost = createMonthlyCostLoader('cost-content', renderCostContent);
-
-  function loadMonthCost(year, month) {
-    const cachedCost = year === NOW_YEAR && month === NOW_MONTH ? window.__INIT_COST__ : null;
-    return loadCost(cachedCost, () => fetchMonthCost(year, month));
-  }
-
-  const yearCache = {};
-
-  async function loadYearOverview(year) {
-    const grid = document.getElementById('year-overview-grid');
-    grid.innerHTML = '';
-    const curY = NOW_YEAR, curM = NOW_MONTH;
-
-    for (let m = 1; m <= 12; m++) {
-      const isFuture = (year > curY || (year === curY && m > curM));
-      const card = document.createElement('div');
-      card.className = 'year-month-card' + (m === navMonth && year === navYear ? ' active' : '');
-      card.dataset.month = m;
-      card.innerHTML = `<div class="ymc-label">${MONTH_NAMES[m-1]}</div>
-        <div class="ymc-cost ymc-loading">${isFuture ? '<span class="ymc-nd">—</span>' : '…'}</div>
-        <div class="ymc-kwh"></div>
-        <div class="ymc-savings"></div>
-        <div class="ymc-status ymc-nd"></div>`;
-      card.addEventListener('click', () => updateMonthlyLayout(() => {
-        navMonth = m;
-        setNavMode('month');
-        loadMonthCost(navYear, navMonth);
-      }));
-      grid.appendChild(card);
-
-      if (!isFuture) {
-        const key = `${year}-${m}`;
-        if (yearCache[key]) {
-          updateYearCard(card, yearCache[key]);
-        } else {
-          const monthCost = year === curY && m === curM && window.__INIT_COST__
-            ? Promise.resolve(window.__INIT_COST__)
-            : fetchMonthCost(year, m);
-          monthCost.then(data => {
-            if (data && !data.loadError) yearCache[key] = data;
-            updateYearCard(card, data);
-          });
-        }
-      }
-    }
-  }
-
   function updateYearCard(card, data) {
     const costEl    = card.querySelector('.ymc-cost');
     const kwhEl     = card.querySelector('.ymc-kwh');
@@ -624,61 +691,10 @@ function createMonthlyCostLoader(contentId, render) {
     }
   }
 
-  function updateNav() {
-    const label = document.getElementById('nav-label');
-    if (navMode === 'year') {
-      label.textContent = String(navYear);
-    } else {
-      label.textContent = MONTH_NAMES[navMonth - 1] + ' ' + navYear;
-    }
-    const nextBtn = document.getElementById('nav-next');
-    if (navMode === 'month') {
-      nextBtn.disabled = (navYear === NOW_YEAR && navMonth === NOW_MONTH);
-    } else {
-      nextBtn.disabled = (navYear >= NOW_YEAR);
-    }
-    nextBtn.style.opacity = nextBtn.disabled ? '.3' : '';
-  }
-
-  document.getElementById('nav-prev').addEventListener('click', () => {
-    if (navMode === 'month') {
-      navMonth--;
-      if (navMonth < 1) { navMonth = 12; navYear--; }
-      loadMonthCost(navYear, navMonth);
-    } else {
-      navYear--;
-      loadYearOverview(navYear);
-    }
-    updateNav();
-  });
-
-  document.getElementById('nav-next').addEventListener('click', () => {
-    if (navMode === 'month') {
-      if (navYear === NOW_YEAR && navMonth === NOW_MONTH) return;
-      navMonth++;
-      if (navMonth > 12) { navMonth = 1; navYear++; }
-      loadMonthCost(navYear, navMonth);
-    } else {
-      if (navYear >= NOW_YEAR) return;
-      navYear++;
-      loadYearOverview(navYear);
-    }
-    updateNav();
-  });
-
-  window.setNavMode = function (mode) {
-    navMode = mode;
-    document.getElementById('mode-month').classList.toggle('active', mode === 'month');
-    document.getElementById('mode-year').classList.toggle('active', mode === 'year');
-    document.getElementById('year-overview-wrap').classList.toggle('is-hidden', mode !== 'year');
-    document.getElementById('cost-content').classList.toggle('is-hidden', mode !== 'month');
-    if (mode === 'year') loadYearOverview(navYear);
-    updateNav();
-  };
-
-  // Init
-  updateNav();
-  renderCostContent(window.__INIT_COST__);
+  window.setNavMode = initCostNavigation(
+    'electricity', window.__INIT_YEAR__, window.__INIT_MONTH__, window.__INIT_COST__,
+    renderCostContent, updateYearCard
+  );
 })();
 
 // ── Récapitulatif annuel toutes énergies (#41) ─────────────────────────────
@@ -939,18 +955,6 @@ function createMonthlyCostLoader(contentId, render) {
 
 // ── Gas cost navigation ────────────────────────────────────────────────────
 (function () {
-  const _APP_LOC = (typeof window !== 'undefined' && window.APP_LOCALE) ? window.APP_LOCALE : 'fr';
-  const _cap = (str) => str.charAt(0).toUpperCase() + str.slice(1);
-  const MONTHS_SHORT = Array.from({ length: 12 }, (_, i) => _cap(new Date(2000, i, 1).toLocaleDateString(_APP_LOC, { month: 'short' })));
-  const MONTH_NAMES = Array.from({ length: 12 }, (_, i) => _cap(new Date(2000, i, 1).toLocaleDateString(_APP_LOC, { month: 'long' })));
-
-  let gasNavYear  = window.__INIT_GAS_YEAR__;
-  let gasNavMonth = window.__INIT_GAS_MONTH__;
-  let gasNavMode  = 'month';
-
-  const NOW_YEAR  = window.__INIT_YEAR__;
-  const NOW_MONTH = window.__INIT_MONTH__;
-
   function fmtE(v) {
     if (v === null || v === undefined) return '<span class="t-muted">—</span>';
     return formatMoney(v);
@@ -962,7 +966,7 @@ function createMonthlyCostLoader(contentId, render) {
       <span class="cl-amount">${fmtE(amount)}</span>
     </div>`;
   }
-  function renderGasCostContent(data) {
+  function renderGasCostContent(data, gasNavYear, gasNavMonth) {
     const el = document.getElementById('gas-cost-content');
     if (!el) return;
     if (!data || !data.available) {
@@ -1005,61 +1009,6 @@ function createMonthlyCostLoader(contentId, render) {
     </div>`;
   }
 
-  const loadGasCost = createMonthlyCostLoader('gas-cost-content', renderGasCostContent);
-
-  function loadMonthGasCost(year, month) {
-    const cachedCost = year === window.__INIT_GAS_YEAR__ && month === window.__INIT_GAS_MONTH__
-      ? window.__INIT_GAS_COST__ : null;
-    return loadGasCost(cachedCost, async () => {
-      const res  = await fetch(`api?action=gas_month_cost&year=${year}&month=${month}`);
-      return res.json();
-    });
-  }
-
-  const gasYearCache = {};
-
-  async function loadGasYearOverview(year) {
-    const grid = document.getElementById('gas-year-overview-grid');
-    grid.innerHTML = '';
-    const curY = NOW_YEAR, curM = NOW_MONTH;
-
-    for (let m = 1; m <= 12; m++) {
-      const isFuture = (year > curY || (year === curY && m > curM));
-      const card     = document.createElement('div');
-      card.className = 'year-month-card' + (m === gasNavMonth && year === gasNavYear ? ' active' : '');
-      card.dataset.month = m;
-      card.innerHTML = `<div class="ymc-label">${MONTH_NAMES[m-1]}</div>
-        <div class="ymc-cost ymc-loading">${isFuture ? '<span class="ymc-nd">—</span>' : '…'}</div>
-        <div class="ymc-kwh"></div>`;
-
-      card.addEventListener('click', () => updateMonthlyLayout(() => {
-        gasNavMonth = m;
-        setGasNavMode('month');
-        loadMonthGasCost(gasNavYear, gasNavMonth);
-      }));
-      grid.appendChild(card);
-
-      if (!isFuture) {
-        const key = `${year}-${m}`;
-        if (gasYearCache[key]) {
-          updateGasYearCard(card, gasYearCache[key]);
-        } else {
-          (async (card, m) => {
-            try {
-              const d = (year === window.__INIT_GAS_YEAR__ && m === window.__INIT_GAS_MONTH__ && window.__INIT_GAS_COST__)
-                ? window.__INIT_GAS_COST__
-                : await (await fetch(`api?action=gas_month_cost&year=${year}&month=${m}`)).json();
-              gasYearCache[key] = d;
-              updateGasYearCard(card, d);
-            } catch {
-              card.querySelector('.ymc-cost').innerHTML = `<span class="ymc-nd">${tr('dash.err_short')}</span>`;
-            }
-          })(card, m);
-        }
-      }
-    }
-  }
-
   function updateGasYearCard(card, data) {
     const costEl = card.querySelector('.ymc-cost');
     const kwhEl  = card.querySelector('.ymc-kwh');
@@ -1073,78 +1022,15 @@ function createMonthlyCostLoader(contentId, render) {
     }
   }
 
-  function updateGasNav() {
-    const label = document.getElementById('gas-nav-label');
-    if (gasNavMode === 'year') {
-      label.textContent = String(gasNavYear);
-    } else {
-      label.textContent = MONTH_NAMES[gasNavMonth - 1] + ' ' + gasNavYear;
-    }
-    const nextBtn = document.getElementById('gas-nav-next');
-    if (gasNavMode === 'month') {
-      nextBtn.disabled = (gasNavYear === NOW_YEAR && gasNavMonth === NOW_MONTH);
-    } else {
-      nextBtn.disabled = (gasNavYear >= NOW_YEAR);
-    }
-    nextBtn.style.opacity = nextBtn.disabled ? '.3' : '';
-  }
-
-  document.getElementById('gas-nav-prev').addEventListener('click', () => {
-    if (gasNavMode === 'month') {
-      gasNavMonth--;
-      if (gasNavMonth < 1) { gasNavMonth = 12; gasNavYear--; }
-      loadMonthGasCost(gasNavYear, gasNavMonth);
-    } else {
-      gasNavYear--;
-      loadGasYearOverview(gasNavYear);
-    }
-    updateGasNav();
-  });
-
-  document.getElementById('gas-nav-next').addEventListener('click', () => {
-    if (gasNavMode === 'month') {
-      if (gasNavYear === NOW_YEAR && gasNavMonth === NOW_MONTH) return;
-      gasNavMonth++;
-      if (gasNavMonth > 12) { gasNavMonth = 1; gasNavYear++; }
-      loadMonthGasCost(gasNavYear, gasNavMonth);
-    } else {
-      if (gasNavYear >= NOW_YEAR) return;
-      gasNavYear++;
-      loadGasYearOverview(gasNavYear);
-    }
-    updateGasNav();
-  });
-
-  window.setGasNavMode = function (mode) {
-    gasNavMode = mode;
-    document.getElementById('gas-mode-month').classList.toggle('active', mode === 'month');
-    document.getElementById('gas-mode-year').classList.toggle('active', mode === 'year');
-    document.getElementById('gas-year-overview-wrap').classList.toggle('is-hidden', mode !== 'year');
-    document.getElementById('gas-cost-content').classList.toggle('is-hidden', mode !== 'month');
-    if (mode === 'year') loadGasYearOverview(gasNavYear);
-    updateGasNav();
-  };
-
-  // Init
-  updateGasNav();
-  renderGasCostContent(window.__INIT_GAS_COST__ ?? { available: false, reason: tr('dash.not_loaded') });
+  window.setGasNavMode = initCostNavigation(
+    'gas', window.__INIT_GAS_YEAR__, window.__INIT_GAS_MONTH__, window.__INIT_GAS_COST__,
+    renderGasCostContent, updateGasYearCard
+  );
 })();
 
 // ── Water consumption navigation (volume m³, sans coût) ────────────────────
 (function () {
-  const _APP_LOC = (typeof window !== 'undefined' && window.APP_LOCALE) ? window.APP_LOCALE : 'fr';
-  const _cap = (str) => str.charAt(0).toUpperCase() + str.slice(1);
-  const MONTHS_SHORT = Array.from({ length: 12 }, (_, i) => _cap(new Date(2000, i, 1).toLocaleDateString(_APP_LOC, { month: 'short' })));
-  const MONTH_NAMES = Array.from({ length: 12 }, (_, i) => _cap(new Date(2000, i, 1).toLocaleDateString(_APP_LOC, { month: 'long' })));
-
-  let wNavYear  = window.__INIT_WATER_YEAR__;
-  let wNavMonth = window.__INIT_WATER_MONTH__;
-  let wNavMode  = 'month';
-
-  const NOW_YEAR  = window.__INIT_YEAR__;
-  const NOW_MONTH = window.__INIT_MONTH__;
-
-  function renderWaterContent(data) {
+  function renderWaterContent(data, wNavYear, wNavMonth) {
     const el = document.getElementById('water-cost-content');
     if (!el) return;
     if (!data || !data.available) {
@@ -1208,61 +1094,6 @@ function createMonthlyCostLoader(contentId, render) {
     </div>`;
   }
 
-  const loadWaterCost = createMonthlyCostLoader('water-cost-content', renderWaterContent);
-
-  function loadMonthWater(year, month) {
-    const cachedCost = year === window.__INIT_WATER_YEAR__ && month === window.__INIT_WATER_MONTH__
-      ? window.__INIT_WATER_COST__ : null;
-    return loadWaterCost(cachedCost, async () => {
-      const res  = await fetch(`api?action=water_month_cost&year=${year}&month=${month}`);
-      return res.json();
-    });
-  }
-
-  const waterYearCache = {};
-
-  async function loadWaterYearOverview(year) {
-    const grid = document.getElementById('water-year-overview-grid');
-    grid.innerHTML = '';
-    const curY = NOW_YEAR, curM = NOW_MONTH;
-
-    for (let m = 1; m <= 12; m++) {
-      const isFuture = (year > curY || (year === curY && m > curM));
-      const card     = document.createElement('div');
-      card.className = 'year-month-card' + (m === wNavMonth && year === wNavYear ? ' active' : '');
-      card.dataset.month = m;
-      card.innerHTML = `<div class="ymc-label">${MONTH_NAMES[m-1]}</div>
-        <div class="ymc-cost ymc-loading">${isFuture ? '<span class="ymc-nd">—</span>' : '…'}</div>
-        <div class="ymc-kwh"></div>`;
-
-      card.addEventListener('click', () => updateMonthlyLayout(() => {
-        wNavMonth = m;
-        setWaterNavMode('month');
-        loadMonthWater(wNavYear, wNavMonth);
-      }));
-      grid.appendChild(card);
-
-      if (!isFuture) {
-        const key = `${year}-${m}`;
-        if (waterYearCache[key]) {
-          updateWaterYearCard(card, waterYearCache[key]);
-        } else {
-          (async (card, m) => {
-            try {
-              const d = (year === window.__INIT_WATER_YEAR__ && m === window.__INIT_WATER_MONTH__ && window.__INIT_WATER_COST__)
-                ? window.__INIT_WATER_COST__
-                : await (await fetch(`api?action=water_month_cost&year=${year}&month=${m}`)).json();
-              waterYearCache[key] = d;
-              updateWaterYearCard(card, d);
-            } catch {
-              card.querySelector('.ymc-cost').innerHTML = `<span class="ymc-nd">${tr('dash.err_short')}</span>`;
-            }
-          })(card, m);
-        }
-      }
-    }
-  }
-
   function updateWaterYearCard(card, data) {
     const costEl = card.querySelector('.ymc-cost');
     costEl.classList.remove('ymc-loading');
@@ -1275,57 +1106,10 @@ function createMonthlyCostLoader(contentId, render) {
     }
   }
 
-  function updateWaterNav() {
-    const label = document.getElementById('water-nav-label');
-    label.textContent = wNavMode === 'year'
-      ? String(wNavYear)
-      : MONTH_NAMES[wNavMonth - 1] + ' ' + wNavYear;
-    const nextBtn = document.getElementById('water-nav-next');
-    nextBtn.disabled = wNavMode === 'month'
-      ? (wNavYear === NOW_YEAR && wNavMonth === NOW_MONTH)
-      : (wNavYear >= NOW_YEAR);
-    nextBtn.style.opacity = nextBtn.disabled ? '.3' : '';
-  }
-
-  document.getElementById('water-nav-prev').addEventListener('click', () => {
-    if (wNavMode === 'month') {
-      wNavMonth--;
-      if (wNavMonth < 1) { wNavMonth = 12; wNavYear--; }
-      loadMonthWater(wNavYear, wNavMonth);
-    } else {
-      wNavYear--;
-      loadWaterYearOverview(wNavYear);
-    }
-    updateWaterNav();
-  });
-
-  document.getElementById('water-nav-next').addEventListener('click', () => {
-    if (wNavMode === 'month') {
-      if (wNavYear === NOW_YEAR && wNavMonth === NOW_MONTH) return;
-      wNavMonth++;
-      if (wNavMonth > 12) { wNavMonth = 1; wNavYear++; }
-      loadMonthWater(wNavYear, wNavMonth);
-    } else {
-      if (wNavYear >= NOW_YEAR) return;
-      wNavYear++;
-      loadWaterYearOverview(wNavYear);
-    }
-    updateWaterNav();
-  });
-
-  window.setWaterNavMode = function (mode) {
-    wNavMode = mode;
-    document.getElementById('water-mode-month').classList.toggle('active', mode === 'month');
-    document.getElementById('water-mode-year').classList.toggle('active', mode === 'year');
-    document.getElementById('water-year-overview-wrap').classList.toggle('is-hidden', mode !== 'year');
-    document.getElementById('water-cost-content').classList.toggle('is-hidden', mode !== 'month');
-    if (mode === 'year') loadWaterYearOverview(wNavYear);
-    updateWaterNav();
-  };
-
-  // Init
-  updateWaterNav();
-  renderWaterContent(window.__INIT_WATER_COST__ ?? { available: false, reason: tr('dash.not_loaded') });
+  window.setWaterNavMode = initCostNavigation(
+    'water', window.__INIT_WATER_YEAR__, window.__INIT_WATER_MONTH__, window.__INIT_WATER_COST__,
+    renderWaterContent, updateWaterYearCard
+  );
 })();
 
 // ── Horloge ─────────────────────────────────────────────────────────────────
@@ -1333,184 +1117,211 @@ function createMonthlyCostLoader(contentId, render) {
 // les pages app.
 
 // ── Chart ──────────────────────────────────────────────────────────────────
-let chart = null;
 
-// Libellé d'un mois 'YYYY-MM' → « juil. 26 » (locale de l'utilisateur). Même
-// motif que les MONTHS_SHORT des blocs de navigation, mais en portée fichier :
-// les graphes mensuels (#238) en ont besoin hors de leurs IIFE.
+// Libellé court pour l’axe du graphique. Le tableau conserve l’année complète.
 function monthLabel(ym) {
   const [y, m] = String(ym).split('-').map(Number);
   if (!y || !m) return String(ym);
-  const loc = (typeof window !== 'undefined' && window.APP_LOCALE) ? window.APP_LOCALE : 'fr';
-  const txt = new Date(y, m - 1, 1).toLocaleDateString(loc, { month: 'short', year: '2-digit' });
+  const txt = new Date(y, m - 1, 1).toLocaleDateString(APP_LOCALE, { month: 'short', year: '2-digit' });
   return txt.charAt(0).toUpperCase() + txt.slice(1);
 }
 
-const chartLoadSeq = { electricity: 0, gas: 0, water: 0 };
-
-async function loadChart(days = 30) {
-  const seq = ++chartLoadSeq.electricity;
-  ['btn-30','btn-365'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.style.color = '';
-  });
-  const btn = document.getElementById('btn-' + days);
-  if (btn) btn.style.color = 'var(--amber)';
-
-  try {
-    // Vue « 1 an » : 12 points MENSUELS (#238). 365 barres journalières étaient
-    // illisibles, et l'agrégation mensuelle est calculée côté serveur avec la
-    // même interpolation à minuit que les cards de coût → chiffres cohérents.
-    const monthly = days >= 365;
-    const res = await fetch(monthly
-      ? 'api?action=electricity_monthly_series&months=12'
-      : `api?action=chart_data&days=${days}`);
-    const data = await res.json();
-    if (seq === chartLoadSeq.electricity) renderChart(data, monthly);
-  } catch (e) {
-    console.warn('Chart load failed:', e);
-  }
-}
-
-// Options Chart.js communes (thème sombre, typo Space Mono). Seuls l'unité
+// Options Chart.js communes. Seuls l'unité
 // affichée (kWh / m³), le nombre de décimales du tooltip et l'empilement de
 // l'axe X varient d'un graphe à l'autre — factorisés ici pour éviter la
 // divergence de thème entre le graphe électricité et les graphes volume.
-function chartOptions({ unit, decimals, stackedX = false }) {
+function chartOptions(electricity) {
+  const unit = electricity ? 'kWh' : 'm³';
+  const decimals = electricity ? 2 : 3;
+  const theme = getComputedStyle(document.documentElement);
+  const text = theme.getPropertyValue('--text').trim();
+  const grid = theme.getPropertyValue('--border').trim();
   return {
     responsive: true,
     maintainAspectRatio: false,
     interaction: { mode: 'index', intersect: false },
     plugins: {
-      legend: { labels: { color: '#556070', font: { family: "'Space Mono'", size: 11 }, boxWidth: 12 } },
+      legend: { labels: { color: text, font: { family: "'Space Mono'", size: 11 }, boxWidth: 12 } },
       tooltip: {
         backgroundColor: '#111318', borderColor: '#1f2530', borderWidth: 1,
         titleColor: '#c8d0dc', bodyColor: '#8899a8',
-        callbacks: { label: ctx => ` ${ctx.dataset.label}: ${(ctx.raw || 0).toFixed(decimals)} ${unit}` },
+        callbacks: { label: ctx => ` ${ctx.dataset.label}: ${ctx.raw === null ? tr('dash.chart.missing') : ctx.raw.toFixed(decimals)} ${unit}` },
       },
     },
     scales: {
-      x: { stacked: stackedX, grid: { color: '#1a1f28' }, ticks: { color: '#556070', font: { family: "'Space Mono'", size: 10 }, maxRotation: 45 } },
-      y: { stacked: false, grid: { color: '#1a1f28' }, ticks: { color: '#556070', font: { family: "'Space Mono'", size: 10 }, callback: v => v + ' ' + unit } },
+      x: { stacked: electricity, grid: { color: grid }, ticks: { color: text, font: { family: "'Space Mono'", size: 10 }, maxRotation: 45 } },
+      y: { stacked: false, grid: { color: grid }, ticks: { color: text, font: { family: "'Space Mono'", size: 10 }, callback: v => v + ' ' + unit } },
     },
   };
 }
 
-function renderChart(data, monthly = false) {
-  const labels    = data.map(d => (monthly ? monthLabel(d.month) : d.day));
-  const importT1  = data.map(d => d.import_t1);
-  const importT2  = data.map(d => d.import_t2);
-  const exportAll = data.map(d => (d.export_t1 || 0) + (d.export_t2 || 0));
-  const solar     = data.map(d => d.solar);
+const chartLoadSeq = { electricity: 0, gas: 0, water: 0 };
+const charts = {};
+const utilData = { gas: {}, water: {} };
 
-  // Vue mensuelle : les mois PARTIELS (mois en cours arrêté au dernier relevé,
-  // premier mois entamé après le premier relevé) sont atténués — sans quoi une
-  // barre tronquée se lit comme une vraie chute de consommation.
-  const shade = (full, muted) => (monthly ? data.map(d => (d.partial ? muted : full)) : full);
+// Chart.js dessine ses textes dans le canvas : un changement de thème CSS
+// ne les recolore pas sans redessiner le tracé.
+new MutationObserver(() => {
+  for (const [kind, chart] of Object.entries(charts)) {
+    if (!chart) continue;
+    chart.options = chartOptions(kind === 'electricity');
+    chart.update('none');
+  }
+}).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
-  const ctx = document.getElementById('energyChart').getContext('2d');
-  if (chart) chart.destroy();
-
-  chart = new Chart(ctx, {
-    type: 'bar',
-    data: {
-      labels,
-      datasets: [
-        { label: tr('dash.chart.import_t1'), data: importT1,  backgroundColor: shade('rgba(245,166,35,.7)', 'rgba(245,166,35,.28)'), borderColor: 'rgba(245,166,35,.9)', borderWidth: 1, stack: 'import' },
-        { label: tr('dash.chart.import_t2'), data: importT2,  backgroundColor: shade('rgba(245,166,35,.3)', 'rgba(245,166,35,.12)'), borderColor: 'rgba(245,166,35,.5)', borderWidth: 1, stack: 'import' },
-        { label: tr('dash.chart.export'),    data: exportAll, backgroundColor: shade('rgba(65,179,245,.55)', 'rgba(65,179,245,.22)'), borderColor: 'rgba(65,179,245,.8)', borderWidth: 1, stack: 'export' },
-        { label: tr('dash.chart.solar'), data: solar, type: 'line', borderColor: 'rgba(47,213,142,.8)', backgroundColor: 'rgba(47,213,142,.08)', fill: true, tension: .3, pointRadius: 2, borderWidth: 2 },
-      ],
-    },
-    options: chartOptions({ unit: 'kWh', decimals: 2, stackedX: true }),
-  });
-}
-
-// ── Charts volume (gaz / eau) ───────────────────────────────────────────────
-// Une barre PAR MOIS calendaire (#238) : les relevés gaz/eau sont manuels et
-// clairsemés, une barre par relevé donnait une lecture fausse (deux relevés dans
-// le même mois → deux barres, un relevé couvrant cinq mois → une barre géante).
-// Le serveur ventile la consommation sur les mois avec la même interpolation à
-// minuit que les cards de coût. Le mois en cours est PARTIEL (conso réelle à ce
-// jour, aucune projection) : barre en teinte atténuée.
-const utilCharts = { gas: null, water: null };
-const utilData   = { gas: {}, water: {} }; // kind → { [months]: rows }
-
-function renderVolumeChart(canvasId, kind, rows, label, color) {
-  const labels = rows.map(r => monthLabel(r.month));
-  const values = rows.map(r => Math.max(0, r.delta_m3 || 0));
-
-  const ctx = document.getElementById(canvasId).getContext('2d');
-  if (utilCharts[kind]) utilCharts[kind].destroy();
-
-  utilCharts[kind] = new Chart(ctx, {
-    type: 'bar',
-    data: {
-      labels,
-      datasets: [
-        {
-          label,
-          data: values,
-          backgroundColor: rows.map(r => (r.partial ? color.partial : color.fill)),
-          borderColor: color.line,
-          borderWidth: 1,
-        },
-      ],
-    },
-    options: chartOptions({ unit: 'm³', decimals: 3 }),
-  });
-}
-
-const UTIL_META = {
+const chartMeta = {
+  electricity: { canvas: 'energyChart', buttons: 'btn-', ranges: [30, 365] },
   gas: {
-    action: 'gas_monthly_series', canvas: 'gasChart', label: tr('dash.chart.gas'),
+    canvas: 'gasChart', buttons: 'gas-btn-', ranges: [12, 24], label: tr('dash.chart.gas'),
     color: { fill: 'rgba(245,166,35,.55)', partial: 'rgba(245,166,35,.22)', line: 'rgba(245,166,35,.8)' },
-    btnPrefix: 'gas-btn-',
   },
   water: {
-    action: 'water_monthly_series', canvas: 'waterChart', label: tr('dash.chart.water'),
+    canvas: 'waterChart', buttons: 'water-btn-', ranges: [12, 24], label: tr('dash.chart.water'),
     color: { fill: 'rgba(65,179,245,.55)', partial: 'rgba(65,179,245,.22)', line: 'rgba(65,179,245,.8)' },
-    btnPrefix: 'water-btn-',
   },
 };
 
-async function loadUtilChart(kind, months = 12) {
-  const seq = ++chartLoadSeq[kind];
-  const meta = UTIL_META[kind];
+// Le tableau et le tracé partagent les mêmes séries, y compris les lacunes.
+// Le serveur agrège déjà les compteurs : conserver ses zéros explicites.
+// Une composante absente ne permet pas de déduire une injection totale.
+function chartDatasets(kind, rows) {
+  const values = key => rows.map(row => Number.isFinite(row[key]) ? row[key] : null);
+  const shade = (full, muted) => rows.map(row => row.partial ? muted : full);
+  if (kind !== 'electricity') {
+    const { label, color } = chartMeta[kind];
+    return [{
+      label, data: values('delta_m3'), backgroundColor: shade(color.fill, color.partial),
+      borderColor: color.line, borderWidth: 1,
+    }];
+  }
+  const injection = rows.map(row => Number.isFinite(row.export_t1) && Number.isFinite(row.export_t2)
+    ? row.export_t1 + row.export_t2 : null);
+  return [
+    { label: tr('dash.chart.import_t1'), data: values('import_t1'), backgroundColor: shade('rgba(245,166,35,.7)', 'rgba(245,166,35,.28)'), borderColor: 'rgba(245,166,35,.9)', borderWidth: 1, stack: 'import' },
+    { label: tr('dash.chart.import_t2'), data: values('import_t2'), backgroundColor: shade('rgba(245,166,35,.3)', 'rgba(245,166,35,.12)'), borderColor: 'rgba(245,166,35,.5)', borderWidth: 1, stack: 'import' },
+    { label: tr('dash.chart.export'), data: injection, backgroundColor: shade('rgba(65,179,245,.55)', 'rgba(65,179,245,.22)'), borderColor: 'rgba(65,179,245,.8)', borderWidth: 1, stack: 'export' },
+    { label: tr('dash.chart.solar'), data: values('solar'), type: 'line', borderColor: 'rgba(47,213,142,.8)', backgroundColor: 'rgba(47,213,142,.08)', fill: true, tension: .3, pointRadius: 2, borderWidth: 2 },
+  ].filter(series => series.data.some(value => value !== null));
+}
 
-  [12, 24].forEach(m => {
-    const el = document.getElementById(meta.btnPrefix + m);
-    if (el) el.style.color = '';
+function chartTable(caption, rows, datasets, monthly, electricity) {
+  const table = document.createElement('table');
+  table.createCaption().textContent = caption;
+  const header = table.createTHead().insertRow();
+  const body = table.createTBody();
+  const number = new Intl.NumberFormat(APP_LOCALE, { maximumFractionDigits: 3 });
+  const date = new Intl.DateTimeFormat(APP_LOCALE, {
+    month: 'long', year: 'numeric', day: monthly ? undefined : 'numeric', timeZone: 'UTC',
   });
-  const btn = document.getElementById(meta.btnPrefix + months);
-  if (btn) btn.style.color = 'var(--amber)';
-
-  if (!utilData[kind][months]) {
-    try {
-      const res = await fetch(`api?action=${meta.action}&months=${months}`);
-      utilData[kind][months] = await res.json();
-    } catch (e) {
-      // On NE met PAS l'échec en cache : un clic ultérieur sur 12/24 mois
-      // retentera le fetch. Sinon un incident réseau au chargement figerait le
-      // graphe vide jusqu'au rechargement complet de la page.
-      console.warn(`Chart ${kind} load failed:`, e);
+  function heading(row, text, scope) {
+    const th = document.createElement('th');
+    th.scope = scope;
+    th.textContent = text;
+    row.appendChild(th);
+  }
+  heading(header, monthly ? tr('dash.nav.month') : tr('dash.chart.date'), 'col');
+  for (const series of datasets) {
+    heading(header, electricity ? series.label + ' (kWh)' : series.label, 'col');
+  }
+  rows.forEach((point, index) => {
+    const row = body.insertRow();
+    const label = date.format(new Date(monthly ? point.month + '-01' : point.day));
+    heading(row, point.partial ? tr('dash.chart.partial', { date: label }) : label, 'row');
+    for (const series of datasets) {
+      const value = series.data[index];
+      row.insertCell().textContent = value === null ? tr('dash.chart.missing') : number.format(value);
     }
+  });
+  return table;
+}
+
+async function loadChart(kind, range) {
+  const seq = ++chartLoadSeq[kind];
+  const meta = chartMeta[kind];
+  const electricity = kind === 'electricity';
+  const monthly = !electricity || range === 365;
+  const canvas = document.getElementById(meta.canvas);
+  const title = document.getElementById(meta.canvas + '-title').textContent;
+  const description = document.getElementById(meta.canvas + '-description');
+  const container = document.getElementById(meta.canvas + '-data');
+  const period = electricity
+    ? (monthly ? tr('dash.range.1y') : tr('dash.chart.days'))
+    : (range === 12 ? tr('dash.range.12m') : tr('dash.range.24m'));
+  const caption = title + ' — ' + period;
+  for (const value of meta.ranges) {
+    document.getElementById(meta.buttons + value).setAttribute('aria-pressed', String(range === value));
+  }
+  function showState(message) {
+    canvas.parentElement.classList.remove('chart-loading');
+    description.classList.remove('sr-only');
+    description.textContent = caption + ' — ' + message;
+    container.textContent = message;
+    canvas.parentElement.hidden = true;
+  }
+  // Garder l’emplacement du tracé pendant le chargement pour éviter un saut
+  // en bas de page. Son ancienne période ne doit plus être consultable.
+  canvas.parentElement.classList.add('chart-loading');
+  description.textContent = caption + ' — ' + tr('common.loading');
+  container.textContent = tr('common.loading');
+  charts[kind]?.destroy();
+  charts[kind] = null;
+
+  let rows = utilData[kind]?.[range];
+  let datasets;
+  try {
+    if (!rows) {
+      const url = monthly ? `api?action=${kind}_monthly_series&months=${electricity ? 12 : range}`
+        : 'api?action=chart_data&days=30';
+      const response = await fetch(url);
+      if (!response.ok) throw new Error();
+      rows = await response.json();
+    }
+    if (seq !== chartLoadSeq[kind]) return;
+    if (!Array.isArray(rows)) throw new Error();
+    datasets = chartDatasets(kind, rows);
+    if (!datasets.some(series => series.data.some(value => value !== null))) {
+      showState(tr('dash.chart.empty'));
+      return;
+    }
+    // Ne remplacer que le tableau : garder le détail ouvert et la zone de
+    // défilement focalisée pendant un changement de période.
+    container.replaceChildren(chartTable(caption, rows, datasets, monthly, electricity));
+    if (!electricity) utilData[kind][range] = rows;
+  } catch {
+    if (seq === chartLoadSeq[kind]) showState(tr('dash.load_error'));
+    return;
   }
 
-  if (seq === chartLoadSeq[kind]) {
-    renderVolumeChart(meta.canvas, kind, utilData[kind][months] || [], meta.label, meta.color);
+  canvas.parentElement.classList.remove('chart-loading');
+  description.textContent = caption + ' — ' + tr('dash.chart.hint');
+  try {
+    canvas.parentElement.hidden = false;
+    const labels = rows.map(point => monthly ? monthLabel(point.month) : point.day);
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error();
+    charts[kind] = new Chart(context, {
+      type: 'bar', data: { labels, datasets },
+      options: chartOptions(electricity),
+    });
+    description.classList.add('sr-only');
+  } catch {
+    // Une indisponibilité de Chart.js ne prive jamais le lecteur du tableau.
+    canvas.parentElement.hidden = true;
+    description.textContent = caption + ' — ' + tr('dash.chart.fallback');
   }
 }
+
 
 // Attend la première ouverture du panneau pour créer le graphique dans un
 // conteneur visible. La plage choisie reste en place aux ouvertures suivantes.
 const chartLoaders = new Map([
-  ['dashboard-electricity', () => loadChart(30)],
-  ['dashboard-gas', () => loadUtilChart('gas', 12)],
-  ['dashboard-water', () => loadUtilChart('water', 12)],
+  ['dashboard-electricity', () => loadChart('electricity', 30)],
+  ['dashboard-gas', () => loadChart('gas', 12)],
+  ['dashboard-water', () => loadChart('water', 12)],
 ]);
 
 const tabbedDashboard = window.initTabs?.(document.getElementById('dashboard-tabs'), (panel) => {
+  panelGeneration++;
   const load = chartLoaders.get(panel.id);
   if (!load) return;
   chartLoaders.delete(panel.id);
@@ -1528,11 +1339,11 @@ document.querySelectorAll('[data-gas-nav-mode]').forEach(el =>
 document.querySelectorAll('[data-water-nav-mode]').forEach(el =>
   el.addEventListener('click', () => setWaterNavMode(el.dataset.waterNavMode)));
 document.querySelectorAll('[data-chart-days]').forEach(el =>
-  el.addEventListener('click', () => loadChart(parseInt(el.dataset.chartDays, 10))));
+  el.addEventListener('click', () => loadChart('electricity', parseInt(el.dataset.chartDays, 10))));
 document.querySelectorAll('[data-gas-chart-months]').forEach(el =>
-  el.addEventListener('click', () => loadUtilChart('gas', parseInt(el.dataset.gasChartMonths, 10))));
+  el.addEventListener('click', () => loadChart('gas', parseInt(el.dataset.gasChartMonths, 10))));
 document.querySelectorAll('[data-water-chart-months]').forEach(el =>
-  el.addEventListener('click', () => loadUtilChart('water', parseInt(el.dataset.waterChartMonths, 10))));
+  el.addEventListener('click', () => loadChart('water', parseInt(el.dataset.waterChartMonths, 10))));
 
 // ── Relevés d'index gaz / eau ────────────────────────────────────────────────
 // Retirés du dashboard (#194) : les index bruts sont consultables et éditables

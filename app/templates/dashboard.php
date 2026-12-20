@@ -249,6 +249,7 @@ $monthlyCosts = ['electricity' => $cost ?? null, 'gas' => $gasCurrentCost ?? nul
   </div>
 
   <!-- Year overview (hidden by default) -->
+  <div class="sr-only" id="cost-status" role="status" aria-atomic="true"></div>
   <div id="year-overview-wrap" class="is-hidden">
     <div class="year-overview" id="year-overview-grid"></div>
   </div>
@@ -307,16 +308,21 @@ $monthlyCosts = ['electricity' => $cost ?? null, 'gas' => $gasCurrentCost ?? nul
 
   <!-- ── Chart électricité ─────────────────────────────────────────────── -->
   <div class="section-header">
-    <span class="section-title"><?= $this->te('dash.history.electricity') ?></span>
+    <span class="section-title" id="energyChart-title"><?= $this->te('dash.history.electricity') ?></span>
     <span class="section-line"></span>
     <div class="btn-row">
-      <button class="btn btn-ghost btn-xs" id="btn-30" data-chart-days="30"><?= $this->te('dash.range.30d') ?></button>
-      <button class="btn btn-ghost btn-xs" id="btn-365" data-chart-days="365"><?= $this->te('dash.range.1y') ?></button>
+      <button class="btn btn-ghost btn-xs" id="btn-30" aria-pressed="true" data-chart-days="30"><?= $this->te('dash.range.30d') ?></button>
+      <button class="btn btn-ghost btn-xs" id="btn-365" aria-pressed="false" data-chart-days="365"><?= $this->te('dash.range.1y') ?></button>
     </div>
   </div>
   <div class="chart-card">
-    <canvas id="energyChart"></canvas>
+    <canvas id="energyChart" role="img" aria-labelledby="energyChart-title" aria-describedby="energyChart-description"></canvas>
   </div>
+  <p class="sr-only" id="energyChart-description"></p>
+  <details class="chart-details">
+    <summary><?= $this->te('dash.chart.show') ?></summary>
+    <div class="chart-scroll" id="energyChart-data" role="region" aria-labelledby="energyChart-title" tabindex="0"></div>
+  </details>
 
 </section>
 
@@ -338,6 +344,7 @@ $monthlyCosts = ['electricity' => $cost ?? null, 'gas' => $gasCurrentCost ?? nul
   </div>
 
   <!-- Year overview gaz (hidden by default) -->
+  <div class="sr-only" id="gas-cost-status" role="status" aria-atomic="true"></div>
   <div id="gas-year-overview-wrap" class="is-hidden">
     <div class="year-overview" id="gas-year-overview-grid"></div>
   </div>
@@ -349,16 +356,21 @@ $monthlyCosts = ['electricity' => $cost ?? null, 'gas' => $gasCurrentCost ?? nul
 
   <!-- ── Chart gaz ─────────────────────────────────────────────────────── -->
   <div class="section-header">
-    <span class="section-title"><?= $this->te('dash.history.gas') ?></span>
+    <span class="section-title" id="gasChart-title"><?= $this->te('dash.history.gas') ?></span>
     <span class="section-line"></span>
     <div class="btn-row">
-      <button class="btn btn-ghost btn-xs" id="gas-btn-12" data-gas-chart-months="12"><?= $this->te('dash.range.12m') ?></button>
-      <button class="btn btn-ghost btn-xs" id="gas-btn-24" data-gas-chart-months="24"><?= $this->te('dash.range.24m') ?></button>
+      <button class="btn btn-ghost btn-xs" id="gas-btn-12" aria-pressed="true" data-gas-chart-months="12"><?= $this->te('dash.range.12m') ?></button>
+      <button class="btn btn-ghost btn-xs" id="gas-btn-24" aria-pressed="false" data-gas-chart-months="24"><?= $this->te('dash.range.24m') ?></button>
     </div>
   </div>
   <div class="chart-card">
-    <canvas id="gasChart"></canvas>
+    <canvas id="gasChart" role="img" aria-labelledby="gasChart-title" aria-describedby="gasChart-description"></canvas>
   </div>
+  <p class="sr-only" id="gasChart-description"></p>
+  <details class="chart-details">
+    <summary><?= $this->te('dash.chart.show') ?></summary>
+    <div class="chart-scroll" id="gasChart-data" role="region" aria-labelledby="gasChart-title" tabindex="0"></div>
+  </details>
 
 </section>
 
@@ -380,6 +392,7 @@ $monthlyCosts = ['electricity' => $cost ?? null, 'gas' => $gasCurrentCost ?? nul
   </div>
 
   <!-- Year overview eau (hidden by default) -->
+  <div class="sr-only" id="water-cost-status" role="status" aria-atomic="true"></div>
   <div id="water-year-overview-wrap" class="is-hidden">
     <div class="year-overview" id="water-year-overview-grid"></div>
   </div>
@@ -391,16 +404,21 @@ $monthlyCosts = ['electricity' => $cost ?? null, 'gas' => $gasCurrentCost ?? nul
 
   <!-- ── Chart eau ─────────────────────────────────────────────────────── -->
   <div class="section-header">
-    <span class="section-title"><?= $this->te('dash.history.water') ?></span>
+    <span class="section-title" id="waterChart-title"><?= $this->te('dash.history.water') ?></span>
     <span class="section-line"></span>
     <div class="btn-row">
-      <button class="btn btn-ghost btn-xs" id="water-btn-12" data-water-chart-months="12"><?= $this->te('dash.range.12m') ?></button>
-      <button class="btn btn-ghost btn-xs" id="water-btn-24" data-water-chart-months="24"><?= $this->te('dash.range.24m') ?></button>
+      <button class="btn btn-ghost btn-xs" id="water-btn-12" aria-pressed="true" data-water-chart-months="12"><?= $this->te('dash.range.12m') ?></button>
+      <button class="btn btn-ghost btn-xs" id="water-btn-24" aria-pressed="false" data-water-chart-months="24"><?= $this->te('dash.range.24m') ?></button>
     </div>
   </div>
   <div class="chart-card">
-    <canvas id="waterChart"></canvas>
+    <canvas id="waterChart" role="img" aria-labelledby="waterChart-title" aria-describedby="waterChart-description"></canvas>
   </div>
+  <p class="sr-only" id="waterChart-description"></p>
+  <details class="chart-details">
+    <summary><?= $this->te('dash.chart.show') ?></summary>
+    <div class="chart-scroll" id="waterChart-data" role="region" aria-labelledby="waterChart-title" tabindex="0"></div>
+  </details>
 
 </section>
 

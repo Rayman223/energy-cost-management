@@ -42,6 +42,18 @@ final class DashboardOverviewTest extends TestCase
             self::assertSame(1.0, $xpath->evaluate('count(//*[@id="dashboard-tabs"]/a[@href="#' . $id . '" and @aria-controls="' . $id . '"])'));
             self::assertSame(1.0, $xpath->evaluate('count(//section[@id="' . $id . '"])'));
         }
+        foreach (['electricity' => 'energyChart', 'gas' => 'gasChart', 'water' => 'waterChart'] as $energy => $canvas) {
+            $panel = '//section[@id="dashboard-' . $energy . '"]';
+            $status = ($energy === 'electricity' ? '' : $energy . '-') . 'cost-status';
+            self::assertSame(1.0, $xpath->evaluate('count(' . $panel . '/div[@role="status" and @aria-atomic="true" and @id="' . $status . '"])'));
+            $chart = $panel . '//canvas[@id="' . $canvas . '" and @role="img"]';
+            foreach (['aria-labelledby', 'aria-describedby'] as $attribute) {
+                $target = $xpath->evaluate('string(' . $chart . '/@' . $attribute . ')');
+                self::assertSame(1.0, $xpath->evaluate('count(' . $panel . '//*[@id="' . $target . '"])'));
+            }
+            self::assertSame($view->t('dash.chart.show'), $xpath->evaluate('string(' . $panel . '/details/summary)'));
+            self::assertSame(1.0, $xpath->evaluate('count(' . $panel . '/details/div[@id="' . $canvas . '-data" and @tabindex="0"])'));
+        }
         self::assertSame(1.0, $xpath->evaluate('count(//*[@id="dashboard-annual-tab" and @data-default-tab])'));
         self::assertSame($view->num(215.0, 1), $xpath->evaluate('string(//*[@id="dashboard-electricity-summary"]//span[@class="val"])'));
         self::assertStringContainsString('Coût estimé · ' . $view->money(0.0), (string) $xpath->evaluate('string(//*[@id="dashboard-electricity-summary"])'));
