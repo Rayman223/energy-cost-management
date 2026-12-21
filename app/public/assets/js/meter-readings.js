@@ -44,20 +44,21 @@ function twinFeedbackId(id) {
     : id.replace('-feedback', '-del-feedback');
 }
 
-// Une nouvelle action sur le formulaire ou l’historique annule une
-// confirmation qui attend encore la fin du rendu.
-const feedbackVersions = new Map();
+// Le dernier ajout ou retrait garde la main sur les deux zones, même si
+// une réponse ou une annonce différée de l’action précédente arrive ensuite.
+const currentFeedback = new Map();
 
-function setFeedback(id, text, cls = '', afterRender = false) {
+function beginFeedback(id) {
   const channel = id.split('-')[0];
-  const version = (feedbackVersions.get(channel) || 0) + 1;
-  feedbackVersions.set(channel, version);
-  if (afterRender) {
-    afterPageUpdate(() => {
-      if (feedbackVersions.get(channel) === version) setFeedback(id, text, cls);
-    });
-    return;
-  }
+  const report = (text, cls = '') => {
+    if (currentFeedback.get(channel) === report) setFeedback(id, text, cls);
+  };
+  currentFeedback.set(channel, report);
+  report('');
+  return report;
+}
+
+function setFeedback(id, text, cls) {
   const feedback = document.getElementById(id);
   if (!feedback) return;
   const twin = document.getElementById(twinFeedbackId(id));
@@ -252,6 +253,8 @@ const pageState = { electricity: 1, gas: 1, water: 1, battery: 1 };
 // Numéro du dernier chargement lancé par fluide : une réponse dont le numéro
 // n'est plus le courant est obsolète (cf. loadHistory).
 const loadSeq = { electricity: 0, gas: 0, water: 0, battery: 0 };
+const pendingTargets = new Set();
+const visibleReadings = new Map();
 
 // Met à jour le libellé et l'état des boutons sous un tableau. `perPage` vient de
 // la réponse : c'est le serveur qui borne réellement la taille de page, la
@@ -297,6 +300,22 @@ function keepFocusInPager(prev, next) {
 // réponse, null en cas d’échec et undefined si une autre demande a pris le relais.
 async function loadHistory(prefix, action, emptyLabel, render = renderReadings, page = pageState[prefix], extraQuery = '', announcePage = false) {
   const seq = ++loadSeq[prefix];
+  const deleteAll = document.getElementById(`${prefix}-delete-all`);
+  if (pendingTargets.has(prefix)) {
+    // Une ligne de l’ancien compteur ne doit jamais pouvoir supprimer un
+    // relevé du nouveau compteur, même si sa première requête échoue.
+    render(`${prefix}-tbody`, [], tr('loading', 'Loading…'));
+    if (deleteAll) deleteAll.disabled = true;
+    const pager = document.getElementById(`${prefix}-pager`);
+    if (pager) pager.hidden = true;
+    const latest = document.getElementById(`${prefix}-latest`);
+    if (latest) latest.hidden = true;
+  }
+  function failed() {
+    if (seq !== loadSeq[prefix]) return;
+    if (pendingTargets.has(prefix)) render(`${prefix}-tbody`, [], tr('loadError', 'Loading failed.'));
+    return null;
+  }
   // La pagination n’annonce que les changements demandés par l’utilisateur.
   document.getElementById(`${prefix}-pager`)?.querySelector('[data-page-status]')
     ?.setAttribute('aria-live', announcePage ? 'polite' : 'off');
@@ -308,7 +327,7 @@ async function loadHistory(prefix, action, emptyLabel, render = renderReadings, 
     // tableau afficherait une page en arrière. On ignore tout ce qui n'est plus
     // le dernier chargement demandé — ni rendu, ni mémorisation.
     if (seq !== loadSeq[prefix]) return;
-    if (!res.ok || !Array.isArray(data?.items)) return null;
+    if (!res.ok || !Array.isArray(data?.items)) return failed();
 
     // Le serveur ramène une page hors borne à la dernière page non vide (dernier
     // relevé d'une page supprimé, p. ex.) : l'état local se réaligne dessus,
@@ -320,7 +339,9 @@ async function loadHistory(prefix, action, emptyLabel, render = renderReadings, 
     pageState[prefix] = served;
 
     render(`${prefix}-tbody`, data.items, emptyLabel, data);
+    visibleReadings.set(prefix, new Set(data.items.map(row => row.reading_at)));
     renderPager(prefix, Number(data.total) || 0, Number(data.per_page) || PER_PAGE);
+    if (pendingTargets.delete(prefix) && deleteAll) deleteAll.disabled = false;
 
     // Le tableau vit dans une boîte scrollable (max-height 420px) : sans remise à
     // zéro, la page suivante s'ouvrirait au milieu de la liste. Uniquement sur
@@ -330,7 +351,7 @@ async function loadHistory(prefix, action, emptyLabel, render = renderReadings, 
 
     return data;
   } catch (e) {
-    return seq === loadSeq[prefix] ? null : undefined;
+    return failed();
   }
 }
 
@@ -413,12 +434,12 @@ async function submitReading(prefix) {
   const payload = { reading_at: timestamp, [prefix === 'battery' ? 'battery_id' : 'meter_id']: selected };
   const fields = valueFieldsOf(prefix);
   const values = fields.map(field => field.value);
-  setFeedback(feedbackId, '');
+  const report = beginFeedback(feedbackId);
   for (const [i, raw] of values.entries()) {
     if (raw === '') continue;
     const value = Number(raw);
     if (!isValidIndex(value)) {
-      setFeedback(feedbackId, tr('invalidUtility', '⚠ Enter a date and a valid value.'), 'err');
+      report(tr('invalidUtility', '⚠ Enter a date and a valid value.'), 'err');
       return;
     }
     const key = fields[i].id.slice(prefix.length + 1);
@@ -430,7 +451,7 @@ async function submitReading(prefix) {
       : prefix === 'battery'
         ? tr('invalidBattery', '⚠ Enter a date and at least one battery index.')
         : tr('invalidUtility', '⚠ Enter a date and a valid value.');
-    setFeedback(feedbackId, message, 'err');
+    report(message, 'err');
     return;
   }
 
@@ -439,6 +460,7 @@ async function submitReading(prefix) {
   btn.setAttribute('aria-disabled', 'true');
   btn.textContent = tr('sending', 'Sending…');
   let saved = false;
+  let message;
   const refreshFailed = () => tr('savedRefreshFailed', '✓ Saved. Could not refresh the history.');
   try {
     const res = await fetch(`api?action=${prefix}_entry`, {
@@ -448,34 +470,41 @@ async function submitReading(prefix) {
     });
     const data = await res.json();
     if (!res.ok || !data?.ok) {
-      setFeedback(feedbackId, `✗ ${data?.error || tr('unknownError', 'Unknown error.')}`, 'err', true);
+      message = `✗ ${data?.error || tr('unknownError', 'Unknown error.')}`;
       return;
     }
     saved = true;
     if (prefix !== 'battery') markMeterDeclared(prefix);
 
     // Ne jamais effacer une nouvelle saisie ni recharger le mauvais compteur.
-    let message = tr('saved', '✓ Saved.');
     if (target() === selected) {
-      if (readingAt(prefix).at === at && fields.every((field, i) => field.value === values[i])) {
-        fields.forEach(field => { field.value = ''; });
+      if (readingAt(prefix).at === at) {
+        // Un autre registre a pu être saisi pour compléter le même instant.
+        fields.forEach((field, i) => {
+          if (values[i] !== '' && field.value === values[i]) field.value = '';
+        });
       }
       const history = await RELOADERS[prefix](1);
-      if (history === null) {
-        message = refreshFailed();
-      } else if (history && !history.items.some(row => row.reading_at === at)) {
-        message = tr('savedElsewhere', '✓ Saved. The reading is outside the visible page.');
-      }
+      if (history === null) message = refreshFailed();
     }
-    setFeedback(feedbackId, message, 'ok', true);
   } catch {
-    if (saved) setFeedback(feedbackId, refreshFailed(), 'ok', true);
-    else setFeedback(feedbackId, tr('networkError', '✗ Network error.'), 'err', true);
+    message = saved ? refreshFailed() : tr('networkError', '✗ Network error.');
   } finally {
     btn.textContent = oldText;
+    // Le second clic d’une activation rapide ne doit pas valider le formulaire
+    // déjà vidé avant que sa confirmation ait pu être annoncée.
+    if (typeof afterPageUpdate === 'function') await new Promise(afterPageUpdate);
     btn.removeAttribute('aria-disabled');
     saving.delete(prefix);
     syncClosedState(prefix);
+    // Une pagination a pu remplacer la page 1 jusque pendant le délai.
+    if (saved && !message) {
+      const visible = visibleReadings.get(prefix);
+      message = target() === selected && visible && !visible.has(at)
+        ? tr('savedElsewhere', '✓ Saved. The reading is outside the visible page.')
+        : tr('saved', '✓ Saved.');
+    }
+    report(message, saved ? 'ok' : 'err');
   }
 }
 
@@ -532,7 +561,7 @@ function confirmDelete(message, confirmText, onConfirm) {
 }
 
 async function deleteAndReload(action, payload, feedbackId, reloadFn) {
-  setFeedback(feedbackId, '');
+  const report = beginFeedback(feedbackId);
   try {
     const res = await fetch(`api?action=${action}`, {
       method: 'POST',
@@ -545,13 +574,13 @@ async function deleteAndReload(action, payload, feedbackId, reloadFn) {
     // neutre plutôt qu'une fausse confirmation, puis rechargement pour refléter
     // l'état réel du tableau.
     if (data.deleted === 0) {
-      setFeedback(feedbackId, tr('deleteNone', 'No reading deleted.'), '');
+      report(tr('deleteNone', 'No reading deleted.'), '');
     } else {
-      setFeedback(feedbackId, tr('deleted', '✓ Deleted.'), 'ok');
+      report(tr('deleted', '✓ Deleted.'), 'ok');
     }
     await reloadFn();
   } catch (e) {
-    setFeedback(feedbackId, `✗ ${tr('deleteError', 'Deletion failed.')}`, 'err');
+    report(`✗ ${tr('deleteError', 'Deletion failed.')}`, 'err');
   }
 }
 
@@ -658,7 +687,10 @@ document.getElementById('battery-delete-all')?.addEventListener('click', () => {
   document.getElementById(`${prefix}-btn`)?.addEventListener('click', () => submitReading(prefix));
   closureSelect(prefix)?.addEventListener('change', () => {
     syncClosedState(prefix);
-    RELOADERS[prefix](1);
+    pendingTargets.add(prefix);
+    visibleReadings.delete(prefix);
+    pageState[prefix] = 1;
+    return RELOADERS[prefix](1);
   });
   // La date décide du verrouillage : la changer doit le réévaluer aussitôt,
   // sinon corriger la date laisserait le formulaire grisé.

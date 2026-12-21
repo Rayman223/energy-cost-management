@@ -60,6 +60,17 @@ final class DashboardOverviewTest extends TestCase
         self::assertStringContainsString('Projection fin de mois · ' . $view->money(34.0), (string) $xpath->evaluate('string(//*[@id="dashboard-gas-summary"])'));
         self::assertSame($view->num(0.0, 3), $xpath->evaluate('string(//*[@id="dashboard-water-summary"]//span[@class="val"])'));
 
+        $unavailable = $data;
+        $unavailable['dashboardUnavailable'] = true;
+        $unavailable['cost'] = $unavailable['gasCostData'] = null;
+        $degraded = $this->parse($view->render('dashboard', $unavailable));
+        $json = (string) $degraded->evaluate('string(//*[@id="dashboard-data"])');
+        $initial = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+        foreach (['initCost', 'initGasCost', 'initWaterCost'] as $key) {
+            self::assertArrayHasKey($key, $initial);
+            self::assertNull($initial[$key]);
+        }
+
         $data['gasCurrentCost']['mixed_currencies'] = true;
         $xpath = $this->parse($view->render('dashboard', $data));
         $gasSummary = (string) $xpath->evaluate('string(//*[@id="dashboard-gas-summary"])');

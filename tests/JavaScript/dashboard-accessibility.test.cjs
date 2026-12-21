@@ -12,7 +12,7 @@ const catalog = JSON.parse(execFileSync('php', ['-r',
 const cost = total => ({ available: true, cost: { total, lines: [] }, days: 30 });
 const tick = () => new Promise(setImmediate);
 
-function dashboard({ year = 2026, month = 1, chart = 'ok' } = {}) {
+function dashboard({ year = 2026, month = 1, chart = 'ok', waterYear = year, initialCost = cost(0) } = {}) {
   const elements = new Map(), pending = [], timers = [], plots = [];
   let active, activate;
   function node(id = '') {
@@ -23,7 +23,7 @@ function dashboard({ year = 2026, month = 1, chart = 'ok' } = {}) {
       setAttribute(key, value) { this[key] = value; },
       getAttribute(key) { return this[key]; },
       addEventListener(type, handler) { this[type] = handler; },
-      focus() { active = this; },
+      focus(options) { active = this; this.preventScroll = !!options?.preventScroll; },
       getContext() { return this; },
       appendChild(child) { this.children.push(child); return child; },
       replaceChildren(...children) { this.children = children; },
@@ -80,9 +80,9 @@ function dashboard({ year = 2026, month = 1, chart = 'ok' } = {}) {
   }
   for (const [kind, canvas] of [['electricity', 'energyChart'], ['gas', 'gasChart'], ['water', 'waterChart']]) {
     const prefix = kind === 'electricity' ? '' : kind.toUpperCase() + '_';
-    context[`__INIT_${prefix}YEAR__`] = year;
+    context[`__INIT_${prefix}YEAR__`] = kind === 'water' ? waterYear : year;
     context[`__INIT_${prefix}MONTH__`] = month;
-    context[`__INIT_${prefix}COST__`] = cost(0);
+    context[`__INIT_${prefix}COST__`] = initialCost;
     get('dashboard-' + kind + '-title').textContent = catalog['meters.energy.' + kind];
     get(canvas).parentElement = node();
     get(canvas + '-title').textContent = catalog['dash.history.' + kind];
@@ -134,6 +134,58 @@ for (const [kind, prefix, mode] of [
     assert.ok(status.textContent.includes(catalog['dash.load_error']));
   });
 
+  test(`${kind}: an initial server failure is retried and distinguished from unavailable data`, async () => {
+    const { get, pending, flush, context } = dashboard({ initialCost: null });
+    assert.ok(get(prefix + 'cost-content').innerHTML.includes(catalog['dash.load_error']));
+    get(prefix + 'nav-prev').click();
+    pending[0].finish(cost(1));
+    await flush();
+    get(prefix + 'nav-next').click();
+    pending[1].finish(cost(12));
+    await flush();
+    assert.match(get(prefix + 'cost-status').textContent, /Janvier 2026.*12,00/);
+    context[mode]('year');
+    pending[2].finish({}, false);
+    await flush();
+    assert.match(get(prefix + 'cost-status').textContent, /2026.*0.*0.*1/);
+  });
+
+  test(`${kind}: the tariff currency takes precedence over the profile without conversion`, async () => {
+    const { get, pending, flush } = dashboard();
+    get(prefix + 'nav-prev').click();
+    pending[0].finish({ ...cost(27), currency: 'GBP' });
+    await flush();
+    const amount = new Intl.NumberFormat('fr', { style: 'currency', currency: 'GBP' }).format(27);
+    assert.ok(get(prefix + 'cost-status').textContent.includes(amount));
+    assert.ok(get(prefix + 'cost-content').innerHTML.includes(amount));
+    assert.doesNotMatch(get(prefix + 'cost-content').innerHTML, /€/);
+  });
+
+  test(`${kind}: a mixed currency total stays unavailable on the page and in the announcement`, async () => {
+    const { get, pending, flush, context } = dashboard({ month: 2 });
+    const mixed = {
+      ...cost(97), mixed_currencies: true, currency: 'EUR',
+      tariff_segments: [
+        { name: 'A', currency: 'EUR', days: 15, total: 70 },
+        { name: 'B', currency: 'GBP', days: 16, total: 27 },
+      ],
+    };
+    const note = catalog['dash.annual.expenses_mixed'];
+    get(prefix + 'nav-prev').click();
+    pending[0].finish(mixed);
+    await flush();
+    assert.ok(get(prefix + 'cost-status').textContent.includes(note));
+    assert.ok(get(prefix + 'cost-content').innerHTML.includes(note));
+    assert.doesNotMatch(get(prefix + 'cost-content').innerHTML, /97,00/);
+    const second = new Intl.NumberFormat('fr', { style: 'currency', currency: 'GBP' }).format(27);
+    assert.ok(get(prefix + 'cost-content').innerHTML.includes(second));
+    context[mode]('year');
+    pending[1].finish(mixed);
+    await flush();
+    const card = get(prefix + 'year-overview-grid').children[0];
+    assert.equal(card.querySelector('.ymc-cost').textContent, note);
+  });
+
   test(`${kind}: annual summary, future months, modes and inactive panels`, async () => {
     const { get, pending, context, flush, activate, active } = dashboard({ month: 3 });
     const status = get(prefix + 'cost-status');
@@ -150,6 +202,7 @@ for (const [kind, prefix, mode] of [
     assert.match(status.textContent, /2026.*2.*0.*1/);
     grid.children[0].click();
     assert.equal(active(), get(prefix + 'mode-month'));
+    assert.equal(active().preventScroll, false);
     pending[3].finish(cost(17));
     await tick();
     activate('annual');
@@ -166,14 +219,33 @@ for (const [kind, prefix, mode] of [
   });
 }
 
+test('A future water reading cannot open a future year or reuse its cached cost', async () => {
+  const { get, pending, context, flush } = dashboard({ waterYear: 2027 });
+  get('water-nav-next').click();
+  assert.equal(pending.length, 1);
+  assert.match(pending[0].url, /water_month_cost&year=2026&month=1$/);
+  pending[0].finish(cost(11));
+  await flush();
+  assert.match(get('water-cost-content').innerHTML, /11,00/);
+  assert.equal(get('water-cost-status').textContent, '');
+  context.setWaterNavMode('year');
+  assert.equal(get('water-nav-label').textContent, '2026');
+  assert.equal(get('water-year-overview-grid').children[1].disabled, true);
+  assert.equal(pending.length, 2);
+  assert.match(pending[1].url, /water_month_cost&year=2026&month=1$/);
+  pending[1].finish(cost(11));
+  await flush();
+  assert.match(get('water-cost-status').textContent, /2026.*1.*0.*0/);
+});
+
 test('Water without tariff announces the volume and the lower boundary stops navigation', async () => {
   const { get, pending, flush } = dashboard({ year: 2000, month: 2 });
   get('water-nav-prev').click();
   get('water-nav-prev').click();
   assert.equal(pending.length, 1);
-  pending[0].finish({ available: true, delta_m3: 1.125 });
+  pending[0].finish({ available: true, delta_m3: 1.125, is_projection: true });
   await flush();
-  assert.match(get('water-cost-status').textContent, /1,125 m³.*sans tarif/);
+  assert.match(get('water-cost-status').textContent, /projection fin de mois.*1,125 m³.*sans tarif/);
 });
 
 const rows = [

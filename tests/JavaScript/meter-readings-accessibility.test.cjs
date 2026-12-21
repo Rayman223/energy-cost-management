@@ -8,7 +8,7 @@ const source = readFileSync(resolve(__dirname, '../../app/public/assets/js/meter
 const response = (data, ok = true) => ({ ok, json: async () => data });
 const history = { page: 1, total: 77, per_page: 20, items: [{ reading_at: '2026-12-17 12:00:00' }] };
 
-function form(prefix, field) {
+function form(prefix, field, afterPageUpdate = fn => fn()) {
   const elements = {};
   const document = { getElementById: id => elements[id], activeElement: null };
   function element(id, value = '') {
@@ -29,9 +29,16 @@ function form(prefix, field) {
   const date = element(prefix + '-date', '2026-12-17');
   element(prefix + '-time', '12:00');
   const input = element(prefix + '-' + field, '2700');
+  const complement = prefix === 'battery' ? element('battery-discharge')
+    : prefix === 'electricity' ? element('electricity-import_t2') : null;
   const select = element(prefix === 'battery' ? 'battery-target' : prefix + '-meter', '1');
   select.selectedOptions = [element('option')];
   const feedback = element(prefix + '-feedback');
+  const deletion = element(prefix + '-del-feedback');
+  const deleteAll = element(prefix + '-delete-all');
+  const tbody = element(prefix + '-tbody');
+  const latest = element(prefix + '-latest');
+  element(prefix + '-latest-value');
   const pager = element(prefix + '-pager');
   pager.querySelector = selector => elements[selector];
   const next = element('[data-page-next]');
@@ -46,10 +53,10 @@ function form(prefix, field) {
     const calls = options?.method === 'POST' ? posts : reloads;
     return new Promise((resolve, reject) => calls.push({ resolve, reject, url, body: options && JSON.parse(options.body) }));
   }
-  vm.runInNewContext(source, { document, window: {}, fetch, afterPageUpdate: fn => fn() });
+  vm.runInNewContext(source, { document, window: { confirm: () => true }, fetch, afterPageUpdate });
   started = true;
   button.focus();
-  return { button, input, select, date, feedback, document, posts, reloads, page,
+  return { button, input, complement, select, date, feedback, deletion, deleteAll, tbody, latest, pager, document, posts, reloads, page,
     nextPage: () => pager.click({ target: next }) };
 }
 
@@ -131,6 +138,32 @@ for (const [prefix, field] of Object.entries({
     }
   });
 
+  test(`${prefix}: a failed target switch never leaves the previous meter's actions available`, async () => {
+    const f = form(prefix, field);
+    await tick();
+    assert.match(f.tbody.innerHTML, /data-del/);
+    f.select.value = '2';
+    const loading = f.select.change();
+    assert.doesNotMatch(f.tbody.innerHTML, /data-del/);
+    assert.ok(f.pager.hidden && f.latest.hidden && f.deleteAll.disabled);
+    f.reloads[0].resolve(response({ error: 'failed' }, false));
+    await loading;
+    assert.match(f.tbody.innerHTML, /Loading failed/);
+    assert.doesNotMatch(f.tbody.innerHTML, /data-del/);
+    assert.ok(f.pager.hidden && f.latest.hidden && f.deleteAll.disabled);
+    f.select.value = '3';
+    const stale = f.select.change();
+    f.select.value = '1';
+    const current = f.select.change();
+    f.reloads[2].resolve(response(history));
+    await current;
+    f.reloads[1].reject(new Error());
+    await stale;
+    assert.match(f.tbody.innerHTML, /data-del/);
+    assert.equal(f.pager.hidden, false);
+    assert.equal(f.deleteAll.disabled, false);
+  });
+
   test(`${prefix}: real closure takes precedence during a save`, async () => {
     const f = form(prefix, field);
     const pending = f.button.click();
@@ -163,4 +196,82 @@ test('A later history navigation supersedes the refresh without reporting an err
   await pending;
   assert.equal(f.feedback.textContent, '✓ Saved.');
   assert.match(f.page.textContent, /Page 2/);
+});
+
+test('A fast second activation cannot replace a pending confirmation with a validation error', async () => {
+  const timers = [];
+  const f = form('gas', 'value', fn => timers.push(fn));
+  const pending = f.button.click();
+  f.posts[0].resolve(response({ ok: true }));
+  await tick();
+  f.reloads[0].resolve(response(history));
+  await tick();
+  assert.equal(f.input.value, '');
+  assert.equal(f.button.getAttribute('aria-disabled'), 'true');
+  await f.button.click();
+  assert.equal(f.feedback.textContent, '');
+  assert.equal(f.posts.length, 1);
+  timers.shift()();
+  await pending;
+  assert.equal(f.feedback.textContent, '✓ Saved.');
+  assert.equal(f.button.hasAttribute('aria-disabled'), false);
+});
+
+test('A late history refresh after saving cannot erase the result of a later deletion', async () => {
+  const f = form('gas', 'value');
+  const pending = f.button.click();
+  f.posts[0].resolve(response({ ok: true }));
+  await tick();
+  f.deleteAll.click();
+  f.posts[1].resolve(response({ ok: true, deleted: 77 }));
+  await tick();
+  f.reloads[1].resolve(response({ ...history, items: [], total: 0 }));
+  await tick();
+  f.reloads[0].resolve(response(history));
+  await pending;
+  assert.equal(f.feedback.textContent, '');
+  assert.equal(f.deletion.textContent, '✓ Deleted.');
+  assert.equal(f.button.hasAttribute('aria-disabled'), false);
+});
+
+for (const [prefix, first, second] of [['battery', 'charge', 'discharge'], ['electricity', 'import_t1', 'import_t2']]) {
+  test(`${prefix}: an index added during the POST can complete the same reading`, async () => {
+    const f = form(prefix, first);
+    const pending = f.button.click();
+    f.complement.value = '15';
+    f.posts[0].resolve(response({ ok: true }));
+    await tick();
+    f.reloads[0].resolve(response(history));
+    await pending;
+    assert.equal(f.input.value, '');
+    assert.equal(f.complement.value, '15');
+    const complete = f.button.click();
+    assert.equal(f.posts[1].body.reading_at, f.posts[0].body.reading_at);
+    assert.equal(f.posts[1].body[first], undefined);
+    assert.equal(f.posts[1].body[second], 15);
+    f.posts[1].resolve(response({ ok: true }));
+    await tick();
+    f.reloads[1].resolve(response(history));
+    await complete;
+    assert.equal(f.complement.value, '');
+  });
+}
+
+test('The delayed save announcement describes the page visible at announcement time', async () => {
+  for (const found of [true, false]) {
+    const timers = [];
+    const f = form('gas', 'value', fn => timers.push(fn));
+    const pending = f.button.click();
+    f.posts[0].resolve(response({ ok: true }));
+    await tick();
+    f.reloads[0].resolve(response({ ...history, items: found ? [] : history.items }));
+    await tick();
+    const next = f.nextPage();
+    f.reloads[1].resolve(response({ ...history, page: 2, items: found ? history.items : [] }));
+    await next;
+    timers.shift()();
+    await pending;
+    assert.equal(f.feedback.textContent.includes('outside'), !found);
+    assert.match(f.feedback.textContent, /Saved/);
+  }
 });

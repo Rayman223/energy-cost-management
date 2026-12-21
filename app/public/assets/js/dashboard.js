@@ -45,26 +45,29 @@ function tr(key, params) {
   ));
 }
 
-// ── Formatage monétaire localisé (devise + séparateurs du profil) ───────────
-// Remplace les `toFixed(2) + ' €'` : le symbole et le format s'adaptent à la
-// devise/locale du profil (APP_CURRENCY/APP_LOCALE).
+// Devise de la grille tarifaire, avec repli sur le profil si elle est absente.
+// Aucun montant n’est converti.
 const APP_LOCALE   = (typeof window !== 'undefined' && window.APP_LOCALE)   ? window.APP_LOCALE   : 'fr';
 const APP_CURRENCY = (typeof window !== 'undefined' && window.APP_CURRENCY) ? window.APP_CURRENCY : 'EUR';
-const _moneyFmt = new Intl.NumberFormat(APP_LOCALE, { style: 'currency', currency: APP_CURRENCY });
-function formatMoney(v) {
-  return _moneyFmt.format(Number(v) || 0);
+const expenseFormats = new Map();
+function moneyFormat(currency) {
+  if (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency)) currency = APP_CURRENCY;
+  if (!expenseFormats.has(currency)) {
+    expenseFormats.set(currency, new Intl.NumberFormat(APP_LOCALE, { style: 'currency', currency }));
+  }
+  return expenseFormats.get(currency);
 }
-// Symbole seul, pour les unités composées (€/kWh, €/j…) où le montant n'est pas
-// formaté par Intl : dérivé de la devise du profil plutôt que codé en dur (#223).
-const CURRENCY_SYMBOL = (function () {
-  const part = _moneyFmt.formatToParts(0).find((p) => p.type === 'currency');
-  return part ? part.value : APP_CURRENCY;
-})();
+function formatMoney(v, currency) {
+  return moneyFormat(currency).format(Number(v) || 0);
+}
+function currencySymbol(currency) {
+  return moneyFormat(currency).formatToParts(0).find(p => p.type === 'currency').value;
+}
 // Prix unitaire du kWh : 2 décimales (le format monétaire) noieraient l'écart entre
 // deux tarifs, d'où les 4 décimales — les séparateurs restent ceux de la locale.
 const _rateFmt = new Intl.NumberFormat(APP_LOCALE, { minimumFractionDigits: 4, maximumFractionDigits: 4 });
-function formatRate(v) {
-  return `${_rateFmt.format(Number(v) || 0)} ${CURRENCY_SYMBOL}/kWh`;
+function formatRate(v, currency) {
+  return `${_rateFmt.format(Number(v) || 0)} ${currencySymbol(currency)}/kWh`;
 }
 
 // Le catalogue est plat (pas de pluralisation intégrée côté Translator) : on
@@ -98,13 +101,13 @@ function costLineLabel(ln) {
   return ln.label || COST_LINE_LABELS[ln.key]
     || (ln.key === 'energy_dynamic' ? tr('dash.dynamic.energy_dynamic') : ln.key);
 }
-function costLineDetail(ln) {
+function costLineDetail(ln, currency) {
   const rate = ln.rate;
   if (rate == null || Number(rate) === 0) return '';
   const q = Number(ln.quantity) || 0;
   if (ln.kind === 'fixed_annual') {
-    return tr('dash.detail.fixed_annual', { days: q, rate: (Number(rate) / 365).toFixed(5), cur: CURRENCY_SYMBOL })
-      + ` <span class="t-dim">${tr('dash.detail.fixed_annual_note', { rate: Number(rate).toFixed(2), cur: CURRENCY_SYMBOL })}</span>`;
+    return tr('dash.detail.fixed_annual', { days: q, rate: (Number(rate) / 365).toFixed(5), cur: currencySymbol(currency) })
+      + ` <span class="t-dim">${tr('dash.detail.fixed_annual_note', { rate: Number(rate).toFixed(2), cur: currencySymbol(currency) })}</span>`;
   }
   // La quantité de mois peut être fractionnaire quand la période est répartie
   // entre plusieurs grilles successives (proration multi-grilles).
@@ -112,13 +115,24 @@ function costLineDetail(ln) {
     return tr('dash.detail.fixed_monthly', {
       months: Number.isInteger(q) ? q : q.toFixed(2),
       rate: Number(rate).toFixed(2),
-      cur: CURRENCY_SYMBOL,
+      cur: currencySymbol(currency),
     });
   }
   return `${q.toFixed(2)} × ${Number(rate).toFixed(7)} ${ln.unit || ''}`;
 }
+function costRow(currency) {
+  return (label, detail, amount, cls = '') => `<div class="cost-line ${cls}">
+    <span class="cl-label">${label}</span>
+    <span class="cl-detail">${detail}</span>
+    <span class="cl-amount">${amount == null ? '<span class="t-muted">—</span>' : formatMoney(amount, currency)}</span>
+  </div>`;
+}
+
 // Génère les lignes groupées à partir de cost.lines, avec la fonction `row` locale.
-function costLinesHtml(c, row, options = {}) {
+function costLinesHtml(data, row, options = {}) {
+  // Seuls les sous-totaux par grille restent interprétables sans conversion.
+  if (data.mixed_currencies) return `<div class="cost-total-meta">${tariffSegmentsMeta(data)}</div>`;
+  const c = data.cost;
   let html = '';
   COST_GROUP_ORDER.forEach((g) => {
     // Le prix mensuel et sa pondération restent informatifs même si l'énergie vaut zéro.
@@ -130,7 +144,7 @@ function costLinesHtml(c, row, options = {}) {
     html += `<div class="cost-group-label ${allCredit ? 'cost-group-label--credit' : ''}">${COST_GROUP_LABELS[g] || g}</div>`;
     lines.forEach((l) => {
       const label = l.key === 'energy_dynamic' && options.energyLabel ? options.energyLabel : costLineLabel(l);
-      html += row(label, costLineDetail(l), l.amount, isCreditLine(l) ? 'credit' : '');
+      html += row(label, costLineDetail(l, data.currency), l.amount, isCreditLine(l) ? 'credit' : '');
     });
     if (g === 'energy') html += options.energyNote || '';
   });
@@ -140,14 +154,16 @@ function costLinesHtml(c, row, options = {}) {
 // vat_rate est null quand la période couvre plusieurs grilles de taux différents :
 // le détail HTVA reste la somme exacte des sous-périodes, mais aucun taux unique
 // n'est affichable.
-function costVatRows(c, row) {
+function costVatRows(data, row) {
+  if (data.mixed_currencies) return '';
+  const c = data.cost;
   const mixedVat = (c.vat_rate == null);
   const vr       = mixedVat ? null : c.vat_rate;
   const factor   = mixedVat ? '' : `÷ ${(1 + vr / 100).toFixed(2)}`;
   return row(tr('dash.cost.total_incl_vat'), '', c.total, 'total')
     + row(tr('dash.cost.of_which_excl_vat'), factor, c.htva, 'vat')
     + row(mixedVat ? tr('dash.cost.of_which_vat') : tr('dash.cost.of_which_vat_rate', { rate: vr }),
-          `${formatMoney(Math.abs(c.total))} − ${formatMoney(Math.abs(c.htva))}`,
+          `${formatMoney(Math.abs(c.total), data.currency)} − ${formatMoney(Math.abs(c.htva), data.currency)}`,
           c.vat_included, 'vat vat-highlight');
 }
 
@@ -171,7 +187,7 @@ function tariffSegmentsMeta(data) {
     from: _d(s.from),
     to: _d(s.to),
     days: s.days,
-    total: formatMoney(s.total),
+    total: formatMoney(s.total, s.currency ?? data.currency),
   })}</span>`).join('');
 }
 
@@ -255,14 +271,28 @@ async function fetchMonthCost(action, year, month) {
   return { loadError: tr('dash.load_error') };
 }
 
+// Comme sur les onglets, ne pas présenter une somme de devises différentes
+// comme un montant dans la devise du profil.
+function monthTotal(data) {
+  if (data.mixed_currencies) return tr('dash.annual.expenses_mixed');
+  return data.cost?.total == null ? '—' : formatMoney(data.cost.total, data.currency);
+}
+
+function monthTotalHtml(data) {
+  const cls = data.mixed_currencies ? 'cost-total-unit' : 'cost-total-amount';
+  return `<div class="${cls}">${escapeHtml(monthTotal(data))}</div>`;
+}
+
 function monthResult(kind, data) {
   if (data.loadError) return data.loadError;
   if (!data.available) return reasonText(data, `dash.empty.${kind}_reason`);
   if (!data.cost && kind === 'water') {
-    return tr('dash.status.volume', { volume: Number(data.delta_m3).toLocaleString(APP_LOCALE, { maximumFractionDigits: 3 }) });
+    const volume = tr('dash.status.volume', { volume: Number(data.delta_m3).toLocaleString(APP_LOCALE, { maximumFractionDigits: 3 }) });
+    return data.is_projection ? tr('dash.water.projection') + ' ' + volume : volume;
   }
   if (data.cost?.total == null) return tr('dash.overview.cost_unavailable');
-  const cost = formatMoney(data.cost.total);
+  const cost = monthTotal(data);
+  if (data.mixed_currencies) return cost;
   if (data.tariff_gap || data.dynamic_unavailable_reason_key) return tr('dash.overview.partial_cost', { cost: cost });
   if (data.is_projection) return tr('dash.overview.projected_cost', { cost: cost });
   return tr('dash.overview.estimated_cost', { cost: cost });
@@ -329,8 +359,9 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
       card.addEventListener('click', () => {
         if (request !== latestRequest) return;
         month = m;
-        get('mode-month').focus({ preventScroll: true });
         setMode('month');
+        // La commande peut être hors écran après les dernières cartes sur mobile.
+        get('mode-month').focus();
       });
       const key = `${y}-${m}`;
       const result = yearCache.get(key) || cached(y, m) || fetchMonthCost(action, y, m);
@@ -349,7 +380,7 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
     return tr('dash.status.year', { available: available, missing: results.length - available - errors, errors: errors });
   }
 
-  async function load() {
+  async function load(announce = true) {
     const request = ++latestRequest;
     const generation = panelGeneration;
     const y = year, m = month;
@@ -378,6 +409,7 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
       });
       result = monthResult(kind, data);
     }
+    if (!announce) return;
     afterPageUpdate(() => {
       if (request === latestRequest && generation === panelGeneration && !panel.hidden) {
         status.textContent = tr('dash.status.result', { energy: energy, period: period, result: result });
@@ -404,18 +436,24 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
       load();
     });
   }
-  updateNav();
-  render(initialCost ?? { available: false, reason: tr('dash.not_loaded') }, year, month);
+  // Le mois initial du gaz et de l’eau dépend des relevés. Un index daté
+  // hors des bornes ne doit ni ouvrir ces périodes ni fournir leur coût.
+  if (year < 2000 || year > NOW_YEAR || (year === NOW_YEAR && month > NOW_MONTH)) {
+    year = NOW_YEAR;
+    month = NOW_MONTH;
+    load(false);
+  } else {
+    updateNav();
+    if (initialCost) render(initialCost, year, month);
+    // En mode dégradé le serveur n’a pas pu charger cette période. Ne pas
+    // mettre en cache une absence de données fictive : la navigation réessaie.
+    else content.innerHTML = `<div class="async-note async-note--error">${tr('dash.load_error')}</div>`;
+  }
   return setMode;
 }
 
 // ── Electricity cost navigation ────────────────────────────────────────────
 (function () {
-  function fmtEur(v) {
-    if (v === null || v === undefined) return '<span class="t-muted">—</span>';
-    return formatMoney(v);
-  }
-
   function renderCostContent(data, navYear, navMonth) {
     const el = document.getElementById('cost-content');
     if (!data || !data.available) {
@@ -432,16 +470,7 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
     const e1 = +(d.injec_jour  ?? 0);
     const e2 = +(d.injec_nuit  ?? 0);
 
-    function row(label, detailStr, amount, cls = '') {
-      const amtHtml = amount === null || amount === undefined
-        ? '<span class="t-muted">—</span>'
-        : formatMoney(amount);
-      return `<div class="cost-line ${cls}">
-        <span class="cl-label">${label}</span>
-        <span class="cl-detail">${detailStr}</span>
-        <span class="cl-amount">${amtHtml}</span>
-      </div>`;
-    }
+    const row = costRow(data.currency);
     // Informational row displaying a kWh value (no € amount column)
     function solarKwhRow(label, kwhVal) {
       const kwhStr = kwhVal != null ? Number(kwhVal).toFixed(2) + ' kWh' : '—';
@@ -457,14 +486,14 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
     const costWarning = data.dynamic_unavailable_reason_key
       ? `<div class="tariff-warn">${escapeHtml(tr(data.dynamic_unavailable_reason_key))}</div>`
       : '';
-    const registerRates = c.net_cost_per_kwh_by_register;
+    const registerRates = data.mixed_currencies ? null : c.net_cost_per_kwh_by_register;
     const registerRateHint = registerRates
       ? tr('dash.total.register_rate_hint') + (c.register_costs_prorated ? ' ' + tr('dash.total.register_rate_indexed_hint') : '')
       : '';
 
     el.innerHTML = tariffGapHtml(data) + costWarning + `<div class="cost-wrap">
       <div class="cost-lines">
-        ${costLinesHtml(c, row, {
+        ${costLinesHtml(data, row, {
           energyLabel: data.resolution === 'monthly' ? tr('dash.cost.energy_variable') : null,
           energyNote: monthlyPriceNote(data),
         })}
@@ -478,35 +507,35 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
               : tr('dash.solar.self_consumed'),
             c.solar_consumed
         )}
-        ${row(tr('dash.solar.savings'),
+        ${data.mixed_currencies ? '' : row(tr('dash.solar.savings'),
               tr('dash.solar.savings_detail', {
                 kwh: Number(c.solar_consumed).toFixed(2),
                 rate: Number(c.solar_savings_rate).toFixed(6),
-                cur: CURRENCY_SYMBOL,
+                cur: currencySymbol(data.currency),
               }),
               c.solar_savings, 'credit')}
         ` : ''}
 
         <div class="cost-group-sep"></div>
-        ${costVatRows(c, row)}
+        ${costVatRows(data, row)}
       </div>
       <div class="cost-total-card">
         <div>
           <div class="cost-total-label">${periodLabel}</div>
-          <div class="cost-total-amount">${formatMoney(c.total)}</div>
-          ${c.net_cost_per_kwh != null ? `
-          <div class="cost-total-unit" title="${escapeHtml(tr('dash.total.net_per_kwh_hint'))}">${tr('dash.total.net_per_kwh', { rate: formatRate(c.net_cost_per_kwh) })}</div>
+          ${monthTotalHtml(data)}
+          ${!data.mixed_currencies && c.net_cost_per_kwh != null ? `
+          <div class="cost-total-unit" title="${escapeHtml(tr('dash.total.net_per_kwh_hint'))}">${tr('dash.total.net_per_kwh', { rate: formatRate(c.net_cost_per_kwh, data.currency) })}</div>
           ` : ''}
           ${registerRates ? `
           <div class="cost-total-unit" title="${escapeHtml(registerRateHint)}">
-            <div>${tr('dash.total.register_rate_t1', { rate: registerRates.t1 == null ? '—' : formatRate(registerRates.t1) })}</div>
-            <div>${tr('dash.total.register_rate_t2', { rate: registerRates.t2 == null ? '—' : formatRate(registerRates.t2) })}</div>
+            <div>${tr('dash.total.register_rate_t1', { rate: registerRates.t1 == null ? '—' : formatRate(registerRates.t1, data.currency) })}</div>
+            <div>${tr('dash.total.register_rate_t2', { rate: registerRates.t2 == null ? '—' : formatRate(registerRates.t2, data.currency) })}</div>
           </div>
           ` : ''}
         </div>
         <div class="cost-total-meta">
           <span>${tr('dash.meta.tariff', { name: escapeHtml(data.tariff_name ?? '—') })}</span>
-          ${tariffSegmentsMeta(data)}
+          ${data.mixed_currencies ? '' : tariffSegmentsMeta(data)}
           <span>${tr('dash.meta.import_t1', { kwh: t1.toFixed(2) })}</span>
           <span>${tr('dash.meta.import_t2', { kwh: t2.toFixed(2) })}</span>
           <span>${tr('dash.meta.export_t1', { kwh: e1.toFixed(2) })}</span>
@@ -514,7 +543,7 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
           ${c.solar_produced != null ? `
           <span class="t-green">☀ ${tr('dash.meta.solar_produced', { kwh: Number(c.solar_produced).toFixed(2) })}</span>
           <span class="t-green">${tr('dash.meta.self_consumed', { kwh: Number(c.solar_consumed).toFixed(2) })}${c.self_consumption_pct != null ? ` (${Number(c.self_consumption_pct).toFixed(1)} %)` : ''}</span>
-          <span class="t-green">${tr('dash.meta.savings', { amount: formatMoney(c.solar_savings) })}</span>
+          ${data.mixed_currencies ? '' : `<span class="t-green">${tr('dash.meta.savings', { amount: formatMoney(c.solar_savings, data.currency) })}</span>`}
           ` : (d.solar != null ? `<span>${tr('dash.meta.solar', { kwh: Number(d.solar).toFixed(2) })}</span>` : '')}
           <span>${tr('dash.meta.period', { days: daysLabel(data.days) })}</span>
         </div>
@@ -522,7 +551,7 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
     </div>`;
 
     // ── Tarif dynamique (day-ahead) ───────────────────────────────────────
-    if (data.dynamic) {
+    if (data.dynamic && !data.mixed_currencies) {
       el.innerHTML += renderDynamicSection(data.dynamic, c, data);
     }
   }
@@ -574,6 +603,7 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
         <div class="no-tariff mt-10">${reasonHtml(dyn, 'dash.dynamic.unavailable')}</div>`);
     }
 
+    const currency = dyn.currency ?? main.currency;
     const dc            = dyn.cost || {};
     const classicTotal  = classic ? classic.total : null;
     const classicEnergy = classic ? (classic.energy_total || 0) : null;
@@ -583,7 +613,7 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
 
     const eur = (v) => {
       if (v == null) return '<span class="t-muted">—</span>';
-      return formatMoney(v);
+      return formatMoney(v, currency);
     };
     const line = (label, detailStr, amount, cls = '') => `<div class="cost-line ${cls}">
         <span class="cl-label">${label}</span>
@@ -596,7 +626,7 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
       dailyRows += `<tr>
         <td>${d.day}</td>
         <td>${Number(d.import_kwh).toFixed(2)} kWh</td>
-        <td>${formatMoney(d.energy_dynamic)}</td></tr>`;
+        <td>${formatMoney(d.energy_dynamic, currency)}</td></tr>`;
     });
     const dailyTable = dailyRows ? `<div class="cost-group-label">${tr('dash.dynamic.daily_title')}</div>
       <div class="daily-scroll">
@@ -604,7 +634,7 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
           <thead><tr>
             <th>${tr('dash.dynamic.col_day')}</th>
             <th>${tr('dash.dynamic.col_import')}</th>
-            <th>${tr('dash.dynamic.col_energy', { cur: CURRENCY_SYMBOL })}</th>
+            <th>${tr('dash.dynamic.col_energy', { cur: currencySymbol(currency) })}</th>
           </tr></thead>
           <tbody>${dailyRows}</tbody>
         </table>
@@ -642,7 +672,7 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
         coef: Number(f.spot_coefficient ?? 1).toFixed(4),
         offset: Number(f.spot_offset_ttc ?? 0).toFixed(5),
         vat: Number(f.vat_rate ?? 0).toFixed(2),
-        cur: CURRENCY_SYMBOL,
+        cur: currencySymbol(currency),
       })}</div>` : '';
 
     return wrap(`
@@ -652,7 +682,7 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
             tr('dash.dynamic.energy_detail', {
               kwh: Number(dyn.matched_kwh ?? 0).toFixed(2),
               rate: dyn.avg_price_kwh != null ? Number(dyn.avg_price_kwh).toFixed(5) : '—',
-              cur: CURRENCY_SYMBOL,
+              cur: currencySymbol(currency),
               coverage: Number(dyn.coverage_pct ?? 0).toFixed(0),
             }),
             dyn.energy_dynamic)}
@@ -676,17 +706,16 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
       costEl.textContent = '—';
       statusEl.textContent = data?.loadError || reasonText(data, 'dash.empty.electricity_reason');
     } else {
-      const t       = data.cost?.total;
-      const savings = data.cost?.solar_savings;
+      const savings = data.mixed_currencies ? null : data.cost?.solar_savings;
       const d       = data.deltas || {};
       const kwh     = (d.prelev_jour ?? 0) + (d.prelev_nuit ?? 0);
-      costEl.textContent = t != null ? formatMoney(t) : '—';
+      costEl.textContent = monthTotal(data);
       kwhEl.textContent  = kwh ? kwh.toFixed(1) + ' kWh' : '';
       if (data.dynamic_unavailable_reason_key) {
         statusEl.textContent = tr(data.dynamic_unavailable_reason_key);
       }
       if (savingsEl) {
-        savingsEl.textContent = savings != null && savings > 0 ? '☀ −' + formatMoney(savings) : '';
+        savingsEl.textContent = savings != null && savings > 0 ? '☀ −' + formatMoney(savings, data.currency) : '';
       }
     }
   }
@@ -745,14 +774,9 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
     return `${_qtyFmt.format(Number(value))} ${unit}`;
   }
 
-  const expenseFormats = new Map([[APP_CURRENCY, _moneyFmt]]);
-
   function expenseAmount(value, currency) {
     if (!Number.isFinite(value) || typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency)) return '—';
-    if (!expenseFormats.has(currency)) {
-      expenseFormats.set(currency, new Intl.NumberFormat(APP_LOCALE, { style: 'currency', currency }));
-    }
-    return expenseFormats.get(currency).format(value);
+    return formatMoney(value, currency);
   }
 
   function expenseNote(expenses) {
@@ -955,17 +979,6 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
 
 // ── Gas cost navigation ────────────────────────────────────────────────────
 (function () {
-  function fmtE(v) {
-    if (v === null || v === undefined) return '<span class="t-muted">—</span>';
-    return formatMoney(v);
-  }
-  function row(label, detailStr, amount, cls = '') {
-    return `<div class="cost-line ${cls}">
-      <span class="cl-label">${label}</span>
-      <span class="cl-detail">${detailStr}</span>
-      <span class="cl-amount">${fmtE(amount)}</span>
-    </div>`;
-  }
   function renderGasCostContent(data, gasNavYear, gasNavMonth) {
     const el = document.getElementById('gas-cost-content');
     if (!el) return;
@@ -977,7 +990,7 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
       return;
     }
 
-    const c           = data.cost;
+    const row = costRow(data.currency);
     const kwh         = +(data.kwh ?? 0);
     const _day        = (v) => window.TZ ? window.TZ.formatReadingAt(v).slice(0, 10) : v.slice(0, 10);
     const from        = data.period_from ? _day(data.period_from) : '—';
@@ -988,18 +1001,18 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
 
     el.innerHTML = tariffGapHtml(data) + `<div class="cost-wrap">
       <div class="cost-lines">
-        ${costLinesHtml(c, row)}
+        ${costLinesHtml(data, row)}
         <div class="cost-group-sep"></div>
-        ${costVatRows(c, row)}
+        ${costVatRows(data, row)}
       </div>
       <div class="cost-total-card">
         <div>
           <div class="cost-total-label">${periodLabel}</div>
-          <div class="cost-total-amount">${fmtE(c.total)}</div>
+          ${monthTotalHtml(data)}
         </div>
         <div class="cost-total-meta">
           <span>${tr('dash.meta.tariff', { name: escapeHtml(data.tariff_name ?? '—') })}</span>
-          ${tariffSegmentsMeta(data)}
+          ${data.mixed_currencies ? '' : tariffSegmentsMeta(data)}
           <span>${from} → ${to}</span>
           <span>${daysLabel(data.days)}</span>
           <span>${Number(data.delta_m3).toFixed(3)} m³ → ${Number(kwh).toFixed(1)} kWh</span>
@@ -1016,8 +1029,7 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
     if (!data || !data.available) {
       costEl.innerHTML = '<span class="ymc-nd">—</span>';
     } else {
-      const t = data.cost?.total;
-      costEl.textContent = t != null ? formatMoney(t) : '—';
+      costEl.textContent = monthTotal(data);
       kwhEl.textContent  = data.kwh ? Number(data.kwh).toFixed(1) + ' kWh' : '';
     }
   }
@@ -1066,26 +1078,21 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
     }
 
     // Avec tarif eau → détail de coût générique (piloté par cost.lines).
-    const row = (lbl, det, amt, cls = '') => `<div class="cost-line ${cls}">
-        <span class="cl-label">${lbl}</span>
-        <span class="cl-detail">${det}</span>
-        <span class="cl-amount">${amt == null ? '<span class="t-muted">—</span>' : formatMoney(amt)}</span>
-      </div>`;
-
+    const row = costRow(data.currency);
     el.innerHTML = tariffGapHtml(data) + `<div class="cost-wrap">
       <div class="cost-lines">
-        ${costLinesHtml(c, row)}
+        ${costLinesHtml(data, row)}
         <div class="cost-group-sep"></div>
-        ${costVatRows(c, row)}
+        ${costVatRows(data, row)}
       </div>
       <div class="cost-total-card">
         <div>
           <div class="cost-total-label">${label}</div>
-          <div class="cost-total-amount">${formatMoney(c.total)}</div>
+          ${monthTotalHtml(data)}
         </div>
         <div class="cost-total-meta">
           <span>${tr('dash.meta.tariff', { name: escapeHtml(data.tariff_name ?? '—') })}</span>
-          ${tariffSegmentsMeta(data)}
+          ${data.mixed_currencies ? '' : tariffSegmentsMeta(data)}
           <span>${from} → ${to}${projNote}</span>
           <span>${daysLabel(data.days)}</span>
           <span>${Number(data.delta_m3).toFixed(3)} m³</span>
@@ -1100,7 +1107,7 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
     if (!data || !data.available) {
       costEl.innerHTML = '<span class="ymc-nd">—</span>';
     } else if (data.cost) {
-      costEl.textContent = formatMoney(data.cost.total);
+      costEl.textContent = monthTotal(data);
     } else {
       costEl.textContent = Number(data.delta_m3).toFixed(2) + ' m³';
     }
