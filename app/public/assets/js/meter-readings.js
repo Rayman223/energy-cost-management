@@ -40,16 +40,15 @@ function twinFeedbackId(id) {
 
 const lastAction = new Map();
 
-function beginFeedback(id) {
+function beginFeedback(id, action = {}) {
   // Les deux actions peuvent être simultanées. Chacune garde son résultat
   // tant qu’une nouvelle action dans la même zone ne la remplace pas.
-  const report = (text, cls) => {
-    if (lastAction.get(id) === report) setFeedback(id, text, cls);
-  };
-  lastAction.set(id, report);
+  lastAction.set(id, action);
   setFeedback(id, '');
   setFeedback(twinFeedbackId(id), '');
-  return report;
+  return (text, cls) => {
+    if (lastAction.get(id) === action && !action.removed) setFeedback(id, text, cls);
+  };
 }
 
 function setFeedback(id, text, cls = '') {
@@ -239,12 +238,13 @@ function renderReadings(tbodyId, rows, emptyLabel) {
 // index les plus anciens restaient inatteignables.
 
 const PER_PAGE = 25;
+const SAVE_REFRESH_TIMEOUT_MS = 10000;
 const pageState = { electricity: 1, gas: 1, water: 1, battery: 1 };
 // Par fluide, seule la dernière demande peut encore actualiser le tableau.
 const latestHistory = new Map();
 const pendingTargets = new Set();
 // Aucune entrée tant que la première réponse est attendue, null après un
-// échec sans page à jour, sinon les horodatages de la page affichée.
+// échec sans page à jour, sinon les horodatages et les bornes de la page.
 const visibleReadings = new Map();
 
 // Met à jour le libellé et l'état des boutons sous un tableau. `perPage` vient de
@@ -338,7 +338,13 @@ async function fetchHistory(signal, prefix, action, emptyLabel, render = renderR
     pageState[prefix] = served;
 
     render(`${prefix}-tbody`, data.items, emptyLabel, data);
-    visibleReadings.set(prefix, new Set(data.items.map(row => row.reading_at)));
+    visibleReadings.set(prefix, {
+      times: data.items.map(row => row.reading_at),
+      first: served === 1,
+      last: served * (Number(data.per_page) || PER_PAGE) >= data.total,
+    });
+    // Ce GET peut aussi être celui d’une pagination qui a pris le relais.
+    reconcileDeletion(prefix);
     renderPager(prefix, Number(data.total) || 0, Number(data.per_page) || PER_PAGE);
     if (pendingTargets.delete(prefix) && deleteAll) deleteAll.disabled = false;
 
@@ -418,22 +424,44 @@ const loadElectricityHistory = (page, announce) =>
     renderElectricityReadings, page, `&meter_id=${meterTarget('electricity')}`, announce
   );
 
-// Verrou par formulaire : aria-disabled garde le bouton dans le parcours
-// clavier, mais ne bloque ni le clic ni l’activation par Entrée ou Espace.
-const saving = new Map();
+// Le POST a réussi. Borner l’attente de sa confirmation, y compris si
+// plusieurs demandes de pagination se relaient sans aboutir.
+async function refreshAfterSave(prefix, sameTarget) {
+  visibleReadings.delete(prefix);
+  let request = RELOADERS[prefix](1);
+  const initial = latestHistory.get(prefix);
+  let timer;
+  const timeout = new Promise(resolve => {
+    timer = setTimeout(() => {
+      // Ne pas annuler une pagination ou un changement de compteur.
+      if (latestHistory.get(prefix) === initial) initial.controller.abort();
+      if (sameTarget() && !visibleReadings.has(prefix)) visibleReadings.set(prefix, null);
+      resolve(null);
+    }, SAVE_REFRESH_TIMEOUT_MS);
+  });
+  try {
+    while (sameTarget()) {
+      if (await Promise.race([request, timeout]) !== undefined) break;
+      request = latestHistory.get(prefix).request;
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function submitReading(prefix) {
   const btn = document.getElementById(`${prefix}-btn`);
-  if (!btn || btn.disabled || saving.has(prefix)) return;
-
   const feedbackId = `${prefix}-feedback`;
+  // aria-disabled garde le focus mais ne bloque pas une seconde activation.
+  if (!btn || btn.disabled || lastAction.get(feedbackId)?.pending) return;
   const { date, at, timestamp } = readingAt(prefix);
-  const target = () => closureSelect(prefix)?.value || '';
-  const selected = target();
+  const selected = closureSelect(prefix)?.value || '';
+  const sameTarget = () => (closureSelect(prefix)?.value || '') === selected;
   const payload = { reading_at: timestamp, [prefix === 'battery' ? 'battery_id' : 'meter_id']: selected };
   const fields = valueFieldsOf(prefix);
   const values = fields.map(field => field.value);
-  const report = beginFeedback(feedbackId);
+  const submission = { selected, at, saved: false, pending: false, deletion: false, removed: false };
+  const report = beginFeedback(feedbackId, submission);
   for (const [i, raw] of values.entries()) {
     if (raw === '') continue;
     const value = Number(raw);
@@ -454,8 +482,7 @@ async function submitReading(prefix) {
     return;
   }
 
-  const submission = { selected, at, report, saved: false, deletion: false };
-  saving.set(prefix, submission);
+  submission.pending = true;
   const oldText = btn.textContent;
   btn.setAttribute('aria-disabled', 'true');
   btn.textContent = tr('sending', 'Sending…');
@@ -476,20 +503,14 @@ async function submitReading(prefix) {
     if (prefix !== 'battery') markMeterDeclared(prefix);
 
     // Ne jamais effacer une nouvelle saisie ni recharger le mauvais compteur.
-    if (target() === selected) {
+    if (sameTarget()) {
       if (readingAt(prefix).at === at) {
         // Un autre registre a pu être saisi pour compléter le même instant.
         fields.forEach((field, i) => {
           if (values[i] !== '' && field.value === values[i]) field.value = '';
         });
       }
-      // L’ancienne page ne permet pas de localiser le nouveau relevé. Si la
-      // pagination remplace le rechargement, attendre la requête qui la rend.
-      visibleReadings.delete(prefix);
-      let history = await RELOADERS[prefix](1);
-      while (history === undefined && target() === selected) {
-        history = await latestHistory.get(prefix).request;
-      }
+      await refreshAfterSave(prefix, sameTarget);
     }
   } catch {
     message = submission.saved ? refreshFailed() : tr('networkError', '✗ Network error.');
@@ -499,19 +520,19 @@ async function submitReading(prefix) {
     // déjà vidé avant que sa confirmation ait pu être annoncée.
     if (typeof afterPageUpdate === 'function') await new Promise(afterPageUpdate);
     btn.removeAttribute('aria-disabled');
-    saving.delete(prefix);
+    submission.pending = false;
     syncClosedState(prefix);
     // Au retour sur le compteur, une page encore en attente ne prouve
     // ni l’échec du chargement ni l’absence du relevé.
     if (submission.saved && !message) {
       message = tr('saved', '✓ Saved.');
-      if (target() === selected) {
+      if (sameTarget()) {
         const visible = visibleReadings.get(prefix);
-        if (visible && !visible.has(at)) message = tr('savedElsewhere', '✓ Saved. The reading is outside the visible page.');
+        if (visible && !visible.times.includes(at)) message = tr('savedElsewhere', '✓ Saved. The reading is outside the visible page.');
         else if (visible === null) message = refreshFailed();
       }
     }
-    if (!deletedDuringSave(prefix, submission)) report(message, submission.saved ? 'ok' : 'err');
+    report(message, submission.saved ? 'ok' : 'err');
   }
 }
 
@@ -567,28 +588,29 @@ function confirmDelete(message, confirmText, onConfirm) {
   }
 }
 
-// Deux POST peuvent arriver dans un ordre différent de celui des clics.
-// En cas de chevauchement, attendre un historique vide de la même cible
-// après l’enregistrement avant d’invalider sa confirmation.
-function deletedDuringSave(prefix, submission) {
-  return submission.saved && submission.deletion
-    && (closureSelect(prefix)?.value || '') === submission.selected
-    && visibleReadings.get(prefix)?.size === 0;
+function reconcileDeletion(prefix, deletedAfterSave = false) {
+  const formId = `${prefix}-feedback`;
+  const submission = lastAction.get(formId);
+  if (!submission?.saved || !submission.deletion) return;
+  if (!deletedAfterSave) {
+    // Les POST se chevauchent. Une absence n’est probante que si la page
+    // du même compteur couvre l’instant saisi (ordre UTC décroissant).
+    const page = visibleReadings.get(prefix);
+    if (!page || submission.selected !== (closureSelect(prefix)?.value || '')) return;
+    const { times, first, last } = page;
+    const coversTime = (first || submission.at <= times[0])
+      && (last || submission.at >= times[times.length - 1]);
+    if (!coversTime || times.includes(submission.at)) return;
+  }
+  // Le verrou reste actif jusqu’à la fin du délai d’annonce.
+  submission.removed = true;
+  setFeedback(formId, '');
 }
 
 async function deleteAndReload(action, payload, feedbackId, reloadFn, deletedAt = null) {
-  const prefix = feedbackId.split('-')[0];
-  const submission = saving.get(prefix);
-  const sameReading = submission && submission.selected === (payload.meter_id ?? payload.battery_id)
-    && (deletedAt === null || deletedAt === submission.at);
-  const alreadySaved = submission?.saved;
-  function cancelConfirmation() {
-    const formId = twinFeedbackId(feedbackId);
-    if (lastAction.get(formId) === submission.report) {
-      lastAction.delete(formId);
-      setFeedback(formId, '');
-    }
-  }
+  const formId = twinFeedbackId(feedbackId);
+  const initial = lastAction.get(formId);
+  const alreadySaved = initial?.saved;
   const report = beginFeedback(feedbackId);
   try {
     const res = await fetch(`api?action=${action}`, {
@@ -604,15 +626,17 @@ async function deleteAndReload(action, payload, feedbackId, reloadFn, deletedAt 
     if (data.deleted === 0) {
       report(tr('deleteNone', 'No reading deleted.'), '');
     } else {
-      if (sameReading) {
+      // La saisie a pu commencer ou se terminer pendant la suppression.
+      // Si les POST se chevauchent, seul l’historique rechargé fait foi.
+      const submission = lastAction.get(formId);
+      if (submission && submission.selected === (payload.meter_id ?? payload.battery_id)
+        && (deletedAt === null || deletedAt === submission.at)) {
         submission.deletion = true;
-        // Si le POST était déjà confirmé au clic, l’ordre est certain.
-        if (alreadySaved) cancelConfirmation();
+        reconcileDeletion(feedbackId.split('-')[0], alreadySaved && submission === initial);
       }
       report(tr('deleted', '✓ Deleted.'), 'ok');
     }
     await reloadFn();
-    if (sameReading && deletedDuringSave(prefix, submission)) cancelConfirmation();
   } catch (e) {
     report(`✗ ${tr('deleteError', 'Deletion failed.')}`, 'err');
   }

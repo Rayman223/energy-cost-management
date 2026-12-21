@@ -57,10 +57,15 @@ function form(prefix, field, afterPageUpdate = fn => fn()) {
       calls.push({ resolve, reject, url, signal, body: options?.body && JSON.parse(options.body) });
     });
   }
-  vm.runInNewContext(source, { document, window: { confirm: () => true }, fetch, afterPageUpdate, AbortController });
+  const timers = new Map();
+  vm.runInNewContext(source, {
+    document, window: { confirm: () => true }, fetch, afterPageUpdate, AbortController,
+    setTimeout(fn, delay) { timers.set(fn, delay); return fn; },
+    clearTimeout(fn) { timers.delete(fn); },
+  });
   started = true;
   button.focus();
-  return { button, input, complement, select, date, feedback, deletion, deleteAll, tbody, latest, pager, document, posts, reloads, page,
+  return { button, input, complement, select, date, feedback, deletion, deleteAll, tbody, latest, pager, document, posts, reloads, page, timers,
     nextPage: () => pager.click({ target: next }) };
 }
 
@@ -89,6 +94,7 @@ for (const [prefix, field] of Object.entries({
     assert.equal(f.button.textContent, 'Save');
     assert.equal(f.button.hasAttribute('aria-disabled'), false);
     assert.equal(f.feedback.textContent, '✓ Saved.');
+    assert.equal(f.timers.size, 0);
     assert.equal(f.input.value, '');
     assert.match(f.page.textContent, /77/);
     assert.equal(f.page.getAttribute('aria-live'), 'off');
@@ -98,6 +104,38 @@ for (const [prefix, field] of Object.entries({
     assert.equal(f.page.getAttribute('aria-live'), 'polite');
     assert.match(f.page.textContent, /Page 2/);
     assert.equal(f.feedback.textContent, '✓ Saved.');
+  });
+
+  test(`${prefix}: a stalled history cannot indefinitely delay a successful save`, async () => {
+    for (const paginate of [false, true]) {
+      const f = form(prefix, field);
+      const pending = f.button.click();
+      assert.equal(f.timers.size, 0);
+      f.posts[0].resolve(response({ ok: true }));
+      await tick();
+      const [[expire, delay]] = f.timers;
+      assert.equal(delay, 10000);
+      const page = paginate ? f.nextPage() : null;
+      await tick();
+      f.input.value = '42';
+      expire();
+      await pending;
+      assert.equal(f.timers.size, 0);
+      assert.equal(f.reloads[0].signal.aborted, true);
+      assert.equal(f.feedback.textContent, '✓ Saved. Could not refresh the history.');
+      assert.equal(f.input.value, '42');
+      assert.equal(f.document.activeElement, f.button);
+      assert.equal(f.button.hasAttribute('aria-disabled'), false);
+      assert.equal(f.button.textContent, 'Save');
+      assert.equal(f.posts.length, 1);
+      if (paginate) {
+        assert.equal(f.reloads[1].signal.aborted, false);
+        f.reloads[1].resolve(response({ ...history, page: 2 }));
+        await page;
+        assert.match(f.page.textContent, /Page 2/);
+        assert.equal(f.feedback.textContent, '✓ Saved. Could not refresh the history.');
+      }
+    }
   });
 
   test(`${prefix}: invalid input and failed POST preserve the form`, async () => {
@@ -381,27 +419,110 @@ test('Deleting the newly saved row cancels only its own delayed confirmation', a
   assert.equal(f.deletion.textContent, '✓ Deleted.');
 });
 
-test('Overlapping save and delete-all use the final history, regardless of response order', async () => {
-  for (const saveFirst of [true, false]) {
-    for (const remains of [true, false]) {
-      const f = form('gas', 'value');
+for (const [prefix, field] of [['battery', 'charge'], ['electricity', 'import_t1']]) {
+  test(`${prefix}: deleting a row while completing its indexes checks the visible time range`, async () => {
+    const at = history.items[0].reading_at;
+    const older = { reading_at: '2026-12-16 12:00:00' };
+    const newer = { reading_at: '2026-12-18 12:00:00' };
+    const outside = '✓ Saved. The reading is outside the visible page.';
+    for (const [page, total, items, expected] of [
+      [1, 1, [older], ''],
+      [1, 3, [newer, older], ''],
+      [1, 2, [newer], outside],
+      [2, 2, [older], outside],
+      [1, 2, [newer, { reading_at: at }], '✓ Saved.'],
+    ]) {
+      const f = form(prefix, field);
+      f.input.value = '';
+      f.complement.value = '15';
       const pending = f.button.click();
-      f.deleteAll.click();
-      const save = () => f.posts[0].resolve(response({ ok: true }));
-      const remove = () => f.posts[1].resolve(response({ ok: true, deleted: 77 }));
-      if (saveFirst) save();
-      else remove();
+      const row = { dataset: { id: '18', at } };
+      f.tbody.click({ target: { closest: () => row } });
+      f.posts[0].resolve(response({ ok: true }));
       await tick();
-      if (saveFirst) remove();
-      else save();
+      f.posts[1].resolve(response({ ok: true, deleted: 1 }));
       await tick();
       assert.equal(f.reloads[0].signal.aborted, true);
-      f.reloads[1].resolve(response(remains ? history : { ...history, items: [], total: 0 }));
+      f.reloads[1].resolve(response({ items, page, total, per_page: items.length }));
       await pending;
-      assert.equal(f.feedback.textContent, remains ? '✓ Saved.' : '');
+      assert.equal(f.feedback.textContent, expected);
       assert.equal(f.deletion.textContent, '✓ Deleted.');
     }
+  });
+}
+
+for (const deleteFirst of [true, false]) {
+  test(`Overlapping save and delete-all use the final history (delete started first: ${deleteFirst})`, async () => {
+    for (const saveFirst of [true, false]) {
+      for (const remains of [true, false]) {
+        const f = form('gas', 'value');
+        if (deleteFirst) f.deleteAll.click();
+        const pending = f.button.click();
+        if (!deleteFirst) f.deleteAll.click();
+        const save = () => f.posts[deleteFirst ? 1 : 0].resolve(response({ ok: true }));
+        const remove = () => f.posts[deleteFirst ? 0 : 1].resolve(response({ ok: true, deleted: 77 }));
+        if (saveFirst) save();
+        else remove();
+        await tick();
+        if (saveFirst) remove();
+        else save();
+        await tick();
+        assert.equal(f.reloads[0].signal.aborted, true);
+        f.reloads[1].resolve(response(remains ? history : { ...history, items: [], total: 0 }));
+        await pending;
+        assert.equal(f.feedback.textContent, remains ? '✓ Saved.' : '');
+        assert.equal(f.deletion.textContent, '✓ Deleted.');
+      }
+    }
+  });
+}
+
+test('A pending delete-all can clear an already displayed confirmation only for the same target', async () => {
+  for (const switchTarget of [true, false]) {
+    const f = form('battery', 'charge');
+    f.deleteAll.click();
+    if (switchTarget) {
+      f.select.value = '2';
+      const next = f.select.change();
+      f.reloads[0].resolve(response(history));
+      await next;
+    }
+    const pending = f.button.click();
+    f.posts[1].resolve(response({ ok: true }));
+    await tick();
+    f.reloads.at(-1).resolve(response(history));
+    await pending;
+    assert.equal(f.feedback.textContent, '✓ Saved.');
+    f.posts[0].resolve(response({ ok: true, deleted: 77 }));
+    await tick();
+    const page = f.nextPage();
+    f.reloads.at(-1).resolve(response({ ...history, items: [], total: 0 }));
+    await page;
+    assert.equal(f.feedback.textContent, switchTarget ? '✓ Saved.' : '');
+    assert.equal(f.deletion.textContent, '✓ Deleted.');
   }
+});
+
+test('A delayed delete-all response respects an empty history even if its own refresh fails', async () => {
+  const timers = [];
+  const f = form('water', 'value', fn => timers.push(fn));
+  f.deleteAll.click();
+  const pending = f.button.click();
+  f.posts[1].resolve(response({ ok: true }));
+  await tick();
+  f.reloads[0].resolve(response({ ...history, items: [], total: 0 }));
+  await tick();
+  f.posts[0].resolve(response({ ok: true, deleted: 77 }));
+  await tick();
+  f.reloads[1].reject(new Error());
+  await tick();
+  await f.button.click();
+  assert.equal(f.posts.length, 2);
+  timers.shift()();
+  await pending;
+  assert.equal(f.feedback.textContent, '');
+  assert.equal(f.deletion.textContent, '✓ Deleted.');
+  assert.equal(f.button.hasAttribute('aria-disabled'), false);
 });
 
 test('A late history refresh after saving cannot erase the result of a later deletion', async () => {

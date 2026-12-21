@@ -27,7 +27,7 @@ async function submitReading(prefix, indexId, defaultReadingAtUtc, { date = '202
     const submitted = [];
     const context = vm.createContext({
         document: { getElementById: id => elements[id] ?? null, querySelector: () => null },
-        window: {}, afterPageUpdate: fn => fn(), AbortController,
+        window: {}, afterPageUpdate: fn => fn(), AbortController, setTimeout, clearTimeout,
         async fetch(url, options) {
             if (options?.method === 'POST') {
                 submitted.push(JSON.parse(options.body).reading_at);
