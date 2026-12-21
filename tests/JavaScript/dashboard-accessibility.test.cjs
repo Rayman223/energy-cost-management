@@ -19,7 +19,17 @@ function dashboard({ year = 2026, month = 1, chart = 'ok', waterYear = year, ini
     const selectors = new Map();
     const el = {
       id, style: {}, dataset: {}, children: [], changes: [], offsetHeight: 200,
-      classList: { add() {}, remove() {}, toggle() {} },
+      className: '',
+      classList: {
+        add(name) { this.toggle(name, true); },
+        remove(name) { this.toggle(name, false); },
+        toggle(name, enabled) {
+          const classes = new Set(el.className.split(' ').filter(Boolean));
+          if (enabled) classes.add(name);
+          else classes.delete(name);
+          el.className = [...classes].join(' ');
+        },
+      },
       setAttribute(key, value) { this[key] = value; },
       getAttribute(key) { return this[key]; },
       addEventListener(type, handler) { this[type] = handler; },
@@ -85,12 +95,19 @@ function dashboard({ year = 2026, month = 1, chart = 'ok', waterYear = year, ini
     context[`__INIT_${prefix}COST__`] = initialCost;
     get('dashboard-' + kind + '-title').textContent = catalog['meters.energy.' + kind];
     get(canvas).parentElement = node();
+    get(canvas + '-description').className = 'sr-only';
     get(canvas + '-title').textContent = catalog['dash.history.' + kind];
   }
   context.window = context;
   vm.runInNewContext(source, context);
-  return { get, pending, plots, context, active: () => active, activate: kind => activate(get('dashboard-' + kind)),
-    flush: async () => { await tick(); timers.splice(0).forEach(fn => fn()); } };
+  return {
+    get, pending, plots, context, active: () => active,
+    activate(kind) {
+      for (const energy of ['electricity', 'gas', 'water']) get('dashboard-' + energy).hidden = energy !== kind;
+      activate(get('dashboard-' + kind));
+    },
+    flush: async () => { await tick(); timers.splice(0).forEach(fn => fn()); },
+  };
 }
 
 for (const [kind, prefix, mode] of [
@@ -186,6 +203,87 @@ for (const [kind, prefix, mode] of [
     assert.equal(card.querySelector('.ymc-cost').textContent, note);
   });
 
+  test(`${kind}: returning to the current year selects the month that will reopen`, async () => {
+    const { get, pending, context, flush } = dashboard({ month: 1 });
+    const grid = get(prefix + 'year-overview-grid');
+    get(prefix + 'nav-prev').click();
+    pending[0].finish(cost(10));
+    await flush();
+    context[mode]('year');
+    pending.slice(1).forEach(request => request.finish(cost(10)));
+    await flush();
+    assert.match(grid.children[11].className, /\bactive\b/);
+    get(prefix + 'nav-next').click();
+    await flush();
+    assert.ok(grid.children[11].disabled);
+    assert.deepEqual(grid.children.filter(card => /\bactive\b/.test(card.className)), [grid.children[0]]);
+    context[mode]('month');
+    await flush();
+    assert.equal(get(prefix + 'nav-label').textContent, 'Janvier 2026');
+  });
+
+  test(`${kind}: announce results rendered after returning, never those rendered while away`, async () => {
+    const { get, pending, activate, flush } = dashboard();
+    const status = get(prefix + 'cost-status');
+    activate(kind);
+    pending[0].finish([]);
+    get(prefix + 'nav-prev').click();
+    activate('annual');
+    activate(kind);
+    pending[1].finish(cost(27));
+    await flush();
+    assert.match(status.textContent, /Décembre 2025.*27,00/);
+    get(prefix + 'nav-prev').click();
+    activate('annual');
+    pending[2].finish(cost(31));
+    await tick();
+    activate(kind);
+    await flush();
+    assert.equal(status.textContent, '');
+    assert.equal(status.changes.length, 1);
+  });
+
+  test(`${kind}: annual results arriving in month mode are cached without a stale announcement`, async () => {
+    const { get, pending, context, flush } = dashboard({ month: 12 });
+    const status = get(prefix + 'cost-status');
+    context[mode]('year');
+    assert.equal(pending.length, 11);
+    context[mode]('month');
+    pending.forEach(request => request.finish(cost(27)));
+    await flush();
+    assert.match(status.textContent, /Décembre 2026.*0,00/);
+    assert.equal(status.changes.length, 1);
+    context[mode]('year');
+    await flush();
+    assert.equal(pending.length, 11);
+    assert.match(status.textContent, /2026.*12.*0.*0/);
+    assert.equal(status.changes.length, 2);
+    const january = get(prefix + 'year-overview-grid').children[0];
+    assert.match(january.querySelector('.ymc-cost').textContent, /27,00/);
+  });
+
+  test(`${kind}: reopening the year shares pending requests and retries only failed months`, async () => {
+    const { get, pending, context, flush } = dashboard({ month: 3 });
+    context[mode]('year');
+    context[mode]('month');
+    context[mode]('year');
+    assert.equal(pending.length, 2);
+    pending[0].finish({ available: false });
+    pending[1].reject(new Error());
+    await flush();
+    const status = get(prefix + 'cost-status');
+    assert.equal(status.changes.length, 1);
+    assert.match(status.textContent, /2026.*1.*1.*1/);
+    context[mode]('month');
+    context[mode]('year');
+    assert.equal(pending.length, 3);
+    assert.equal(pending[2].url, pending[1].url);
+    pending[2].finish(cost(12));
+    await flush();
+    assert.match(status.textContent, /2026.*2.*1.*0/);
+    assert.equal(status.changes.length, 2);
+  });
+
   test(`${kind}: annual summary, future months, modes and inactive panels`, async () => {
     const { get, pending, context, flush, activate, active } = dashboard({ month: 3 });
     const status = get(prefix + 'cost-status');
@@ -209,15 +307,26 @@ for (const [kind, prefix, mode] of [
     await flush();
     assert.equal(status.changes.length, 1);
     assert.match(get(prefix + 'nav-label').textContent, /Janvier/);
+    activate(kind);
+    pending[4].finish([]); // Initial chart request.
     context[mode]('year');
     context[mode]('month');
-    pending[4].finish(cost(99));
-    pending[5].finish(cost(12));
+    pending[5].finish(cost(99));
+    pending[6].finish(cost(12));
     await flush();
     assert.match(status.textContent, /Janvier 2026.*12,00/);
     assert.equal(status.changes.length, 2);
   });
 }
+
+test('Annual totals count months without tariffs as unavailable even when readings exist', async () => {
+  const { get, pending, context, flush } = dashboard({ month: 3 });
+  context.setNavMode('year');
+  pending[0].finish({ available: false, reason_key: 'dash.reason.no_tariff_electricity' });
+  pending[1].finish({}, false);
+  await flush();
+  assert.match(get('cost-status').textContent, /Mois avec données : 1\. Mois indisponibles : 1\. Erreurs de chargement : 1\./);
+});
 
 test('A future water reading cannot open a future year or reuse its cached cost', async () => {
   const { get, pending, context, flush } = dashboard({ waterYear: 2027 });
@@ -270,9 +379,14 @@ for (const chart of ['ok', 'missing', 'broken']) {
     assert.deepEqual(cells(table.body.children[0]), ['2 janvier 2026', '0', '1,25', '4', 'Indisponible']);
     assert.deepEqual(cells(table.body.children[1]), ['3 janvier 2026', '2', 'Indisponible', 'Indisponible', '0']);
     assert.equal(get('energyChart').parentElement.hidden, chart !== 'ok');
+    const description = get('energyChart-description');
     if (chart === 'ok') {
+      assert.match(description.className, /\bsr-only\b/);
       assert.deepEqual(Array.from(plots[0].data.datasets, series => Array.from(series.data)),
         [[0, 2], [1.25, null], [4, null], [null, 0]]);
+    } else {
+      assert.doesNotMatch(description.className, /\bsr-only\b/);
+      assert.ok(description.textContent.includes(catalog['dash.chart.fallback']));
     }
   });
 }
@@ -294,6 +408,9 @@ test('Changing the range discards late results, stale values and empty series', 
   assert.equal(plots[0].data.datasets.length, 3);
   context.loadChart('electricity', 30);
   assert.equal(data.children.length, 0);
+  const description = get('energyChart-description');
+  assert.doesNotMatch(description.className, /\bsr-only\b/);
+  assert.ok(description.textContent.includes(catalog['common.loading']));
   assert.equal(plots.length, 0);
   pending[2].finish([]);
   await flush();
@@ -301,6 +418,27 @@ test('Changing the range discards late results, stale values and empty series', 
 });
 
 for (const kind of ['gas', 'water']) {
+  test(`${kind}: cache a valid empty range and retry malformed responses`, async () => {
+    const { context, get, pending, flush, activate } = dashboard();
+    const data = get(kind + 'Chart-data');
+    activate(kind);
+    pending[0].finish([]);
+    await flush();
+    assert.equal(data.textContent, catalog['dash.chart.empty']);
+    context.loadChart(kind, 24);
+    pending[1].finish({});
+    await flush();
+    assert.equal(data.textContent, catalog['dash.load_error']);
+    context.loadChart(kind, 12);
+    assert.equal(pending.length, 2);
+    assert.equal(data.textContent, catalog['dash.chart.empty']);
+    context.loadChart(kind, 24);
+    assert.equal(pending.length, 3);
+    pending[2].finish([{ month: '2025-11', delta_m3: 1 }]);
+    await flush();
+    assert.equal(data.children[0].body.children.length, 1);
+  });
+
   test(`${kind}: volumes, retry and cached ranges`, async () => {
     const { context, get, pending, plots, flush, activate } = dashboard();
     activate(kind);

@@ -51,9 +51,13 @@ function form(prefix, field, afterPageUpdate = fn => fn()) {
   function fetch(url, options) {
     if (!started) return Promise.resolve(response(history));
     const calls = options?.method === 'POST' ? posts : reloads;
-    return new Promise((resolve, reject) => calls.push({ resolve, reject, url, body: options && JSON.parse(options.body) }));
+    return new Promise((resolve, reject) => {
+      const signal = options?.signal;
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      calls.push({ resolve, reject, url, signal, body: options?.body && JSON.parse(options.body) });
+    });
   }
-  vm.runInNewContext(source, { document, window: { confirm: () => true }, fetch, afterPageUpdate });
+  vm.runInNewContext(source, { document, window: { confirm: () => true }, fetch, afterPageUpdate, AbortController });
   started = true;
   button.focus();
   return { button, input, complement, select, date, feedback, deletion, deleteAll, tbody, latest, pager, document, posts, reloads, page,
@@ -138,6 +142,29 @@ for (const [prefix, field] of Object.entries({
     }
   });
 
+  test(`${prefix}: a failed page change replacing a save refresh never reports an outdated page`, async () => {
+    for (const pageFailsFirst of [true, false]) {
+      const f = form(prefix, field);
+      await tick();
+      f.date.value = '2026-12-18';
+      const pending = f.button.click();
+      f.posts[0].resolve(response({ ok: true }));
+      await tick();
+      const next = f.nextPage();
+      if (pageFailsFirst) f.reloads[1].resolve(response({}, false));
+      f.reloads[0].resolve(response(history));
+      await tick();
+      if (!pageFailsFirst) {
+        assert.equal(f.feedback.textContent, '');
+        f.reloads[1].reject(new Error());
+      }
+      await Promise.all([pending, next]);
+      assert.equal(f.feedback.textContent, '✓ Saved. Could not refresh the history.');
+      assert.equal(f.posts.length, 1);
+      assert.equal(f.button.hasAttribute('aria-disabled'), false);
+    }
+  });
+
   test(`${prefix}: a failed target switch never leaves the previous meter's actions available`, async () => {
     const f = form(prefix, field);
     await tick();
@@ -164,6 +191,29 @@ for (const [prefix, field] of Object.entries({
     assert.equal(f.deleteAll.disabled, false);
   });
 
+  test(`${prefix}: returning to the saved meter during the announcement delay distinguishes loading from failure`, async () => {
+    for (const failed of [false, true]) {
+      const timers = [];
+      const f = form(prefix, field, fn => timers.push(fn));
+      const pending = f.button.click();
+      f.select.value = '2';
+      const other = f.select.change();
+      f.posts[0].resolve(response({ ok: true }));
+      await tick();
+      f.select.value = '1';
+      const current = f.select.change();
+      if (failed) f.reloads[1].resolve(response({}, false));
+      await tick();
+      timers.shift()();
+      await pending;
+      const expected = failed ? '✓ Saved. Could not refresh the history.' : '✓ Saved.';
+      assert.equal(f.feedback.textContent, expected);
+      if (!failed) f.reloads[1].resolve(response(history));
+      await Promise.all([other, current]);
+      assert.equal(f.feedback.textContent, expected);
+    }
+  });
+
   test(`${prefix}: real closure takes precedence during a save`, async () => {
     const f = form(prefix, field);
     const pending = f.button.click();
@@ -184,7 +234,7 @@ for (const [prefix, field] of Object.entries({
   });
 }
 
-test('A later history navigation supersedes the refresh without reporting an error', async () => {
+test('A later page releases the save button without waiting for the obsolete response', async () => {
   const f = form('gas', 'value');
   const pending = f.button.click();
   f.posts[0].resolve(response({ ok: true }));
@@ -192,10 +242,34 @@ test('A later history navigation supersedes the refresh without reporting an err
   const next = f.nextPage();
   f.reloads[1].resolve(response({ ...history, page: 2 }));
   await next;
-  f.reloads[0].reject(new Error());
+  assert.equal(f.reloads[0].signal.aborted, true);
+  await tick();
+  assert.equal(f.button.hasAttribute('aria-disabled'), false);
   await pending;
   assert.equal(f.feedback.textContent, '✓ Saved.');
   assert.match(f.page.textContent, /Page 2/);
+});
+
+test('After a failed refresh, only a successful page change clears the warning before announcement', async () => {
+  for (const recovered of [true, false]) {
+    const timers = [];
+    const f = form('gas', 'value', fn => timers.push(fn));
+    const pending = f.button.click();
+    f.posts[0].resolve(response({ ok: true }));
+    await tick();
+    f.reloads[0].resolve(response({}, false));
+    await tick();
+    const next = f.nextPage();
+    if (recovered) {
+      f.reloads[1].resolve(response({ ...history, page: 2 }));
+      await next;
+    }
+    timers.shift()();
+    await pending;
+    assert.equal(f.feedback.textContent, recovered ? '✓ Saved.' : '✓ Saved. Could not refresh the history.');
+    if (!recovered) f.reloads[1].reject(new Error());
+    await next;
+  }
 });
 
 test('A fast second activation cannot replace a pending confirmation with a validation error', async () => {
@@ -215,6 +289,119 @@ test('A fast second activation cannot replace a pending confirmation with a vali
   await pending;
   assert.equal(f.feedback.textContent, '✓ Saved.');
   assert.equal(f.button.hasAttribute('aria-disabled'), false);
+});
+
+test('A concurrent deletion never hides a failed save, regardless of response order', async () => {
+  for (const saveFirst of [true, false]) {
+    const f = form('gas', 'value');
+    const pending = f.button.click();
+    f.deleteAll.click();
+    const rejectSave = () => f.posts[0].resolve(response({ ok: false, error: 'Rejected' }, false));
+    if (saveFirst) {
+      rejectSave();
+      await pending;
+    }
+    f.posts[1].resolve(response({ ok: true, deleted: 77 }));
+    await tick();
+    f.reloads[0].resolve(response({ ...history, items: [], total: 0 }));
+    if (!saveFirst) rejectSave();
+    await pending;
+    assert.match(f.feedback.textContent, /Rejected/);
+    assert.equal(f.input.value, '2700');
+    assert.equal(f.deletion.textContent, '✓ Deleted.');
+  }
+});
+
+test('A later deletion failure cannot suppress a successful save', async () => {
+  for (const saveFirst of [true, false]) {
+    const f = form('gas', 'value');
+    const pending = f.button.click();
+    f.deleteAll.click();
+    if (!saveFirst) f.posts[1].reject(new Error());
+    f.posts[0].resolve(response({ ok: true }));
+    await tick();
+    f.reloads[0].resolve(response(history));
+    await pending;
+    if (saveFirst) f.posts[1].reject(new Error());
+    await tick();
+    assert.equal(f.feedback.textContent, '✓ Saved.');
+    assert.match(f.deletion.textContent, /Deletion failed/);
+  }
+});
+
+test('An earlier deletion failure remains visible alongside a newer validation error', async () => {
+  const f = form('gas', 'value');
+  f.deleteAll.click();
+  f.input.value = '-1';
+  await f.button.click();
+  f.posts[0].reject(new Error());
+  await tick();
+  assert.match(f.deletion.textContent, /Deletion failed/);
+  assert.match(f.feedback.textContent, /valid/);
+  await f.button.click();
+  assert.equal(f.deletion.textContent, '');
+});
+
+test('Deleting another row preserves the save result even when the shared refresh fails', async () => {
+  for (const failed of [false, true]) {
+    const f = form('gas', 'value');
+    const pending = f.button.click();
+    f.posts[0].resolve(response({ ok: true }));
+    await tick();
+    const row = { dataset: { id: '18', at: '2026-12-16 12:00:00' } };
+    f.tbody.click({ target: { closest: () => row } });
+    assert.equal(f.posts[1].body.id, 18);
+    f.posts[1].resolve(response({ ok: true, deleted: 1 }));
+    await tick();
+    f.reloads[1].resolve(response(history, !failed));
+    await pending;
+    assert.equal(f.feedback.textContent, failed ? '✓ Saved. Could not refresh the history.' : '✓ Saved.');
+    assert.equal(f.deletion.textContent, '✓ Deleted.');
+  }
+});
+
+test('Deleting the newly saved row cancels only its own delayed confirmation', async () => {
+  const timers = [];
+  const f = form('electricity', 'import_t1', fn => timers.push(fn));
+  const pending = f.button.click();
+  f.posts[0].resolve(response({ ok: true }));
+  await tick();
+  f.reloads[0].resolve(response(history));
+  await tick();
+  const at = history.items[0].reading_at;
+  assert.ok(f.tbody.innerHTML.includes(`data-at="${at}"`));
+  f.tbody.click({ target: { closest: () => ({ dataset: { at } }) } });
+  assert.equal(f.posts[1].body.reading_at, at);
+  f.posts[1].resolve(response({ ok: true, deleted: 1 }));
+  await tick();
+  f.reloads[1].resolve(response({ ...history, items: [], total: 0 }));
+  timers.shift()();
+  await pending;
+  assert.equal(f.feedback.textContent, '');
+  assert.equal(f.deletion.textContent, '✓ Deleted.');
+});
+
+test('Overlapping save and delete-all use the final history, regardless of response order', async () => {
+  for (const saveFirst of [true, false]) {
+    for (const remains of [true, false]) {
+      const f = form('gas', 'value');
+      const pending = f.button.click();
+      f.deleteAll.click();
+      const save = () => f.posts[0].resolve(response({ ok: true }));
+      const remove = () => f.posts[1].resolve(response({ ok: true, deleted: 77 }));
+      if (saveFirst) save();
+      else remove();
+      await tick();
+      if (saveFirst) remove();
+      else save();
+      await tick();
+      assert.equal(f.reloads[0].signal.aborted, true);
+      f.reloads[1].resolve(response(remains ? history : { ...history, items: [], total: 0 }));
+      await pending;
+      assert.equal(f.feedback.textContent, remains ? '✓ Saved.' : '');
+      assert.equal(f.deletion.textContent, '✓ Deleted.');
+    }
+  }
 });
 
 test('A late history refresh after saving cannot erase the result of a later deletion', async () => {

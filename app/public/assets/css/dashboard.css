@@ -197,11 +197,15 @@
 
   /* ── Chart ──────────────────────────────────────────────────────────────── */
   .chart-card {
+    --chart-height: 260px;
     background: var(--surface); border: 1px solid var(--border);
     border-radius: 10px; padding: 20px 24px;
   }
-  .chart-card.chart-loading { visibility: hidden; }
-  .chart-card canvas { display: block; width: 100% !important; height: 260px !important; }
+  .chart-card.chart-loading {
+    display: grid; place-items: center; text-align: center;
+    box-sizing: content-box; min-height: var(--chart-height); margin: 0;
+  }
+  .chart-card canvas { display: block; width: 100% !important; height: var(--chart-height) !important; }
 
   /* ── Error banner ───────────────────────────────────────────────────────── */
   .error-banner {

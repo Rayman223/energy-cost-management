@@ -338,6 +338,20 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
     return y === initialYear && m === initialMonth ? initialCost : null;
   }
 
+  function yearCardCost(y, m) {
+    const key = `${y}-${m}`;
+    // Partager la requête même si l’on quitte puis rouvre la grille avant
+    // sa réponse. Seules les erreurs nécessitent une nouvelle tentative.
+    if (!yearCache.has(key)) {
+      const result = cached(y, m) || fetchMonthCost(action, y, m);
+      yearCache.set(key, Promise.resolve(result).then(data => {
+        if (data.loadError) yearCache.delete(key);
+        return data;
+      }));
+    }
+    return yearCache.get(key);
+  }
+
   async function loadYear(y, selected, request) {
     const grid = get('year-overview-grid');
     grid.innerHTML = '';
@@ -363,11 +377,8 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
         // La commande peut être hors écran après les dernières cartes sur mobile.
         get('mode-month').focus();
       });
-      const key = `${y}-${m}`;
-      const result = yearCache.get(key) || cached(y, m) || fetchMonthCost(action, y, m);
-      pending.push(Promise.resolve(result).then(data => {
+      pending.push(yearCardCost(y, m).then(data => {
         if (request === latestRequest) {
-          if (!data.loadError) yearCache.set(key, data);
           renderCard(card, data);
           if (data.loadError) card.querySelector('.ymc-status').textContent = data.loadError;
         }
@@ -382,7 +393,8 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
 
   async function load(announce = true) {
     const request = ++latestRequest;
-    const generation = panelGeneration;
+    // La carte active doit correspondre au mois qu’ouvrira le mode mensuel.
+    if (year === NOW_YEAR) month = Math.min(month, NOW_MONTH);
     const y = year, m = month;
     const period = updateNav();
     status.textContent = '';
@@ -409,7 +421,10 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
       });
       result = monthResult(kind, data);
     }
-    if (!announce) return;
+    // Le panneau a pu être rouvert avant le rendu. Seul un changement
+    // d’onglet entre ce rendu et l’annonce rend celle-ci obsolète.
+    if (!announce || panel.hidden || request !== latestRequest) return;
+    const generation = panelGeneration;
     afterPageUpdate(() => {
       if (request === latestRequest && generation === panelGeneration && !panel.hidden) {
         status.textContent = tr('dash.status.result', { energy: energy, period: period, result: result });
@@ -420,7 +435,6 @@ function initCostNavigation(kind, initialYear, initialMonth, initialCost, render
   function setMode(value) {
     if (mode === value) return;
     mode = value;
-    if (year === NOW_YEAR) month = Math.min(month, NOW_MONTH);
     updateMonthlyLayout(load);
   }
 
@@ -1258,18 +1272,15 @@ async function loadChart(kind, range) {
   for (const value of meta.ranges) {
     document.getElementById(meta.buttons + value).setAttribute('aria-pressed', String(range === value));
   }
-  function showState(message) {
-    canvas.parentElement.classList.remove('chart-loading');
-    description.classList.remove('sr-only');
+  function showState(message, loading = false) {
+    canvas.parentElement.hidden = true;
+    description.className = loading ? 'chart-card chart-loading' : '';
     description.textContent = caption + ' — ' + message;
     container.textContent = message;
-    canvas.parentElement.hidden = true;
   }
   // Garder l’emplacement du tracé pendant le chargement pour éviter un saut
   // en bas de page. Son ancienne période ne doit plus être consultable.
-  canvas.parentElement.classList.add('chart-loading');
-  description.textContent = caption + ' — ' + tr('common.loading');
-  container.textContent = tr('common.loading');
+  showState(tr('common.loading'), true);
   charts[kind]?.destroy();
   charts[kind] = null;
 
@@ -1287,6 +1298,8 @@ async function loadChart(kind, range) {
     if (!Array.isArray(rows)) throw new Error();
     datasets = chartDatasets(kind, rows);
     if (!datasets.some(series => series.data.some(value => value !== null))) {
+      // Une liste vide est une réponse valide. Les erreurs restent réessayables.
+      if (!electricity && rows.length === 0) utilData[kind][range] = rows;
       showState(tr('dash.chart.empty'));
       return;
     }
@@ -1299,7 +1312,7 @@ async function loadChart(kind, range) {
     return;
   }
 
-  canvas.parentElement.classList.remove('chart-loading');
+  description.className = 'sr-only';
   description.textContent = caption + ' — ' + tr('dash.chart.hint');
   try {
     canvas.parentElement.hidden = false;
@@ -1310,10 +1323,10 @@ async function loadChart(kind, range) {
       type: 'bar', data: { labels, datasets },
       options: chartOptions(electricity),
     });
-    description.classList.add('sr-only');
   } catch {
     // Une indisponibilité de Chart.js ne prive jamais le lecteur du tableau.
     canvas.parentElement.hidden = true;
+    description.className = '';
     description.textContent = caption + ' — ' + tr('dash.chart.fallback');
   }
 }

@@ -30,42 +30,31 @@ function tr(key, fallback, params) {
 // silencieusement en `null` vers l'API. Partagé par les trois énergies.
 const isValidIndex = (v) => Number.isFinite(v) && v >= 0;
 
-// Chaque énergie a deux zones de retour — une sous le formulaire de saisie
-// (`<prefix>-feedback`), une sous le tableau d'historique
-// (`<prefix>-del-feedback`) — mais elles forment un seul canal : écrire dans
-// l'une efface l'autre. Sinon le message de l'action précédente survit à côté du
-// résultat de la nouvelle et se lit comme le sien — « ✓ Supprimé. » restait
-// affiché sous le tableau pendant que l'ajout suivant confirmait sous le bouton
-// (#58, visible surtout sur la batterie : le plafond d'un relevé par jour oblige
-// à supprimer puis ré-ajouter pour corriger la valeur du jour).
+// Chaque énergie a deux zones de retour, sous la saisie et sous l’historique.
+// Au début d’une action, effacer les anciens messages des deux zones (#58).
 function twinFeedbackId(id) {
   return id.endsWith('-del-feedback')
     ? id.replace('-del-feedback', '-feedback')
     : id.replace('-feedback', '-del-feedback');
 }
 
-// Le dernier ajout ou retrait garde la main sur les deux zones, même si
-// une réponse ou une annonce différée de l’action précédente arrive ensuite.
-const currentFeedback = new Map();
+const lastAction = new Map();
 
 function beginFeedback(id) {
-  const channel = id.split('-')[0];
-  const report = (text, cls = '') => {
-    if (currentFeedback.get(channel) === report) setFeedback(id, text, cls);
+  // Les deux actions peuvent être simultanées. Chacune garde son résultat
+  // tant qu’une nouvelle action dans la même zone ne la remplace pas.
+  const report = (text, cls) => {
+    if (lastAction.get(id) === report) setFeedback(id, text, cls);
   };
-  currentFeedback.set(channel, report);
-  report('');
+  lastAction.set(id, report);
+  setFeedback(id, '');
+  setFeedback(twinFeedbackId(id), '');
   return report;
 }
 
-function setFeedback(id, text, cls) {
+function setFeedback(id, text, cls = '') {
   const feedback = document.getElementById(id);
   if (!feedback) return;
-  const twin = document.getElementById(twinFeedbackId(id));
-  if (twin) {
-    twin.textContent = '';
-    twin.className = 'form-feedback';
-  }
   feedback.textContent = text;
   feedback.className = `form-feedback ${cls}`.trim();
 }
@@ -224,11 +213,12 @@ function fmtIndex(v) {
 }
 
 // Bouton « supprimer » (icône corbeille) porté par chaque ligne d'historique.
-// L'attribut data-* (data-id pour gaz/eau, data-at pour l'électricité) transporte
-// la cible ; la suppression est déléguée au <tbody> (voir wireRowDeletion).
-function delButton(attr, value) {
+// data-at identifie l’instant du relevé. Pour le gaz, l’eau et les batteries,
+// l’API de suppression utilise en plus l’identifiant porté par data-id.
+function delButton(at, id) {
+  const rowId = id === undefined ? '' : ` data-id="${id}"`;
   const label = tr('delete', 'Delete');
-  return `<td class="td-actions"><button type="button" class="btn btn-red btn-sm" data-del ${attr}="${value}" aria-label="${label}" title="${label}">🗑</button></td>`;
+  return `<td class="td-actions"><button type="button" class="btn btn-red btn-sm" data-del data-at="${at}"${rowId} aria-label="${label}" title="${label}">🗑</button></td>`;
 }
 
 function renderReadings(tbodyId, rows, emptyLabel) {
@@ -239,7 +229,7 @@ function renderReadings(tbodyId, rows, emptyLabel) {
     return;
   }
   tbody.innerHTML = rows.map(r =>
-    `<tr><td>${window.TZ ? window.TZ.formatReadingAt(r.reading_at) : r.reading_at.slice(0, 16)}</td><td>${fmtIndex(r.counter_m3)}</td><td class="td-delta">${r.delta_m3 !== null ? '+' + fmtIndex(r.delta_m3) + ' m³' : '—'}</td>${delButton('data-id', r.id)}</tr>`
+    `<tr><td>${window.TZ ? window.TZ.formatReadingAt(r.reading_at) : r.reading_at.slice(0, 16)}</td><td>${fmtIndex(r.counter_m3)}</td><td class="td-delta">${r.delta_m3 !== null ? '+' + fmtIndex(r.delta_m3) + ' m³' : '—'}</td>${delButton(r.reading_at, r.id)}</tr>`
   ).join('');
 }
 
@@ -250,10 +240,11 @@ function renderReadings(tbodyId, rows, emptyLabel) {
 
 const PER_PAGE = 25;
 const pageState = { electricity: 1, gas: 1, water: 1, battery: 1 };
-// Numéro du dernier chargement lancé par fluide : une réponse dont le numéro
-// n'est plus le courant est obsolète (cf. loadHistory).
-const loadSeq = { electricity: 0, gas: 0, water: 0, battery: 0 };
+// Par fluide, seule la dernière demande peut encore actualiser le tableau.
+const latestHistory = new Map();
 const pendingTargets = new Set();
+// Aucune entrée tant que la première réponse est attendue, null après un
+// échec sans page à jour, sinon les horodatages de la page affichée.
 const visibleReadings = new Map();
 
 // Met à jour le libellé et l'état des boutons sous un tableau. `perPage` vient de
@@ -298,8 +289,17 @@ function keepFocusInPager(prev, next) {
 // Charge une page et rend le tableau. `page` par défaut : celle affichée
 // (rechargement en place) ; la navigation passe la page visée. Renvoie la
 // réponse, null en cas d’échec et undefined si une autre demande a pris le relais.
-async function loadHistory(prefix, action, emptyLabel, render = renderReadings, page = pageState[prefix], extraQuery = '', announcePage = false) {
-  const seq = ++loadSeq[prefix];
+function loadHistory(prefix, ...args) {
+  // Une sauvegarde qui attend l’ancienne page doit pouvoir suivre la nouvelle
+  // sans attendre la fin d’un téléchargement devenu inutile.
+  latestHistory.get(prefix)?.controller.abort();
+  const controller = new AbortController();
+  const request = fetchHistory(controller.signal, prefix, ...args);
+  latestHistory.set(prefix, { controller, request });
+  return request;
+}
+
+async function fetchHistory(signal, prefix, action, emptyLabel, render = renderReadings, page = pageState[prefix], extraQuery = '', announcePage = false) {
   const deleteAll = document.getElementById(`${prefix}-delete-all`);
   if (pendingTargets.has(prefix)) {
     // Une ligne de l’ancien compteur ne doit jamais pouvoir supprimer un
@@ -312,7 +312,9 @@ async function loadHistory(prefix, action, emptyLabel, render = renderReadings, 
     if (latest) latest.hidden = true;
   }
   function failed() {
-    if (seq !== loadSeq[prefix]) return;
+    if (signal.aborted) return;
+    // Une nouvelle tentative ne répare l’échec qu’une fois la page affichée.
+    if (!visibleReadings.has(prefix)) visibleReadings.set(prefix, null);
     if (pendingTargets.has(prefix)) render(`${prefix}-tbody`, [], tr('loadError', 'Loading failed.'));
     return null;
   }
@@ -320,13 +322,10 @@ async function loadHistory(prefix, action, emptyLabel, render = renderReadings, 
   document.getElementById(`${prefix}-pager`)?.querySelector('[data-page-status]')
     ?.setAttribute('aria-live', announcePage ? 'polite' : 'off');
   try {
-    const res = await fetch(`api?action=${action}&page=${page}&per_page=${PER_PAGE}${extraQuery}`);
+    const res = await fetch(`api?action=${action}&page=${page}&per_page=${PER_PAGE}${extraQuery}`, { signal });
     const data = await res.json();
-    // Deux clics rapprochés sur « Suivant » lancent deux chargements concurrents :
-    // sans ce test, la réponse la plus lente écraserait la plus récente et le
-    // tableau afficherait une page en arrière. On ignore tout ce qui n'est plus
-    // le dernier chargement demandé — ni rendu, ni mémorisation.
-    if (seq !== loadSeq[prefix]) return;
+    // Une réponse déjà décodée peut arriver après l’annulation.
+    if (signal.aborted) return;
     if (!res.ok || !Array.isArray(data?.items)) return failed();
 
     // Le serveur ramène une page hors borne à la dernière page non vide (dernier
@@ -409,7 +408,7 @@ function renderElectricityReadings(tbodyId, rows, emptyLabel, data) {
     return `${fmtIndex(v)}${sub}`;
   };
   tbody.innerHTML = rows.map((r, i) =>
-    `<tr><td>${window.TZ ? window.TZ.formatReadingAt(r.reading_at) : r.reading_at.slice(0, 16)}</td>${ELEC_KEYS.map(k => `<td>${cell(i, k)}</td>`).join('')}${delButton('data-at', r.reading_at)}</tr>`
+    `<tr><td>${window.TZ ? window.TZ.formatReadingAt(r.reading_at) : r.reading_at.slice(0, 16)}</td>${ELEC_KEYS.map(k => `<td>${cell(i, k)}</td>`).join('')}${delButton(r.reading_at)}</tr>`
   ).join('');
 }
 
@@ -421,7 +420,7 @@ const loadElectricityHistory = (page, announce) =>
 
 // Verrou par formulaire : aria-disabled garde le bouton dans le parcours
 // clavier, mais ne bloque ni le clic ni l’activation par Entrée ou Espace.
-const saving = new Set();
+const saving = new Map();
 
 async function submitReading(prefix) {
   const btn = document.getElementById(`${prefix}-btn`);
@@ -455,11 +454,11 @@ async function submitReading(prefix) {
     return;
   }
 
-  saving.add(prefix);
+  const submission = { selected, at, report, saved: false, deletion: false };
+  saving.set(prefix, submission);
   const oldText = btn.textContent;
   btn.setAttribute('aria-disabled', 'true');
   btn.textContent = tr('sending', 'Sending…');
-  let saved = false;
   let message;
   const refreshFailed = () => tr('savedRefreshFailed', '✓ Saved. Could not refresh the history.');
   try {
@@ -473,7 +472,7 @@ async function submitReading(prefix) {
       message = `✗ ${data?.error || tr('unknownError', 'Unknown error.')}`;
       return;
     }
-    saved = true;
+    submission.saved = true;
     if (prefix !== 'battery') markMeterDeclared(prefix);
 
     // Ne jamais effacer une nouvelle saisie ni recharger le mauvais compteur.
@@ -484,11 +483,16 @@ async function submitReading(prefix) {
           if (values[i] !== '' && field.value === values[i]) field.value = '';
         });
       }
-      const history = await RELOADERS[prefix](1);
-      if (history === null) message = refreshFailed();
+      // L’ancienne page ne permet pas de localiser le nouveau relevé. Si la
+      // pagination remplace le rechargement, attendre la requête qui la rend.
+      visibleReadings.delete(prefix);
+      let history = await RELOADERS[prefix](1);
+      while (history === undefined && target() === selected) {
+        history = await latestHistory.get(prefix).request;
+      }
     }
   } catch {
-    message = saved ? refreshFailed() : tr('networkError', '✗ Network error.');
+    message = submission.saved ? refreshFailed() : tr('networkError', '✗ Network error.');
   } finally {
     btn.textContent = oldText;
     // Le second clic d’une activation rapide ne doit pas valider le formulaire
@@ -497,14 +501,17 @@ async function submitReading(prefix) {
     btn.removeAttribute('aria-disabled');
     saving.delete(prefix);
     syncClosedState(prefix);
-    // Une pagination a pu remplacer la page 1 jusque pendant le délai.
-    if (saved && !message) {
-      const visible = visibleReadings.get(prefix);
-      message = target() === selected && visible && !visible.has(at)
-        ? tr('savedElsewhere', '✓ Saved. The reading is outside the visible page.')
-        : tr('saved', '✓ Saved.');
+    // Au retour sur le compteur, une page encore en attente ne prouve
+    // ni l’échec du chargement ni l’absence du relevé.
+    if (submission.saved && !message) {
+      message = tr('saved', '✓ Saved.');
+      if (target() === selected) {
+        const visible = visibleReadings.get(prefix);
+        if (visible && !visible.has(at)) message = tr('savedElsewhere', '✓ Saved. The reading is outside the visible page.');
+        else if (visible === null) message = refreshFailed();
+      }
     }
-    report(message, saved ? 'ok' : 'err');
+    if (!deletedDuringSave(prefix, submission)) report(message, submission.saved ? 'ok' : 'err');
   }
 }
 
@@ -543,7 +550,7 @@ function renderBatteryReadings(tbodyId, rows, emptyLabel) {
     `<tr><td>${window.TZ ? window.TZ.formatReadingAt(r.reading_at) : r.reading_at.slice(0, 16)}</td>`
     + cell(r.charge, r.delta_charge)
     + cell(r.discharge, r.delta_discharge)
-    + delButton('data-id', r.id) + '</tr>'
+    + delButton(r.reading_at, r.id) + '</tr>'
   ).join('');
 }
 
@@ -560,7 +567,28 @@ function confirmDelete(message, confirmText, onConfirm) {
   }
 }
 
-async function deleteAndReload(action, payload, feedbackId, reloadFn) {
+// Deux POST peuvent arriver dans un ordre différent de celui des clics.
+// En cas de chevauchement, attendre un historique vide de la même cible
+// après l’enregistrement avant d’invalider sa confirmation.
+function deletedDuringSave(prefix, submission) {
+  return submission.saved && submission.deletion
+    && (closureSelect(prefix)?.value || '') === submission.selected
+    && visibleReadings.get(prefix)?.size === 0;
+}
+
+async function deleteAndReload(action, payload, feedbackId, reloadFn, deletedAt = null) {
+  const prefix = feedbackId.split('-')[0];
+  const submission = saving.get(prefix);
+  const sameReading = submission && submission.selected === (payload.meter_id ?? payload.battery_id)
+    && (deletedAt === null || deletedAt === submission.at);
+  const alreadySaved = submission?.saved;
+  function cancelConfirmation() {
+    const formId = twinFeedbackId(feedbackId);
+    if (lastAction.get(formId) === submission.report) {
+      lastAction.delete(formId);
+      setFeedback(formId, '');
+    }
+  }
   const report = beginFeedback(feedbackId);
   try {
     const res = await fetch(`api?action=${action}`, {
@@ -576,9 +604,15 @@ async function deleteAndReload(action, payload, feedbackId, reloadFn) {
     if (data.deleted === 0) {
       report(tr('deleteNone', 'No reading deleted.'), '');
     } else {
+      if (sameReading) {
+        submission.deletion = true;
+        // Si le POST était déjà confirmé au clic, l’ordre est certain.
+        if (alreadySaved) cancelConfirmation();
+      }
       report(tr('deleted', '✓ Deleted.'), 'ok');
     }
     await reloadFn();
+    if (sameReading && deletedDuringSave(prefix, submission)) cancelConfirmation();
   } catch (e) {
     report(`✗ ${tr('deleteError', 'Deletion failed.')}`, 'err');
   }
@@ -632,7 +666,7 @@ function wireRowDeletion(tbodyId, action, payloadFromBtn, feedbackId, reloadFn) 
     const btn = e.target.closest('[data-del]');
     if (!btn) return;
     confirmDelete(tr('deleteConfirm', 'Delete this reading?'), tr('delete', 'Delete'),
-      () => deleteAndReload(action, payloadFromBtn(btn), feedbackId, reloadFn));
+      () => deleteAndReload(action, payloadFromBtn(btn), feedbackId, reloadFn, btn.dataset.at));
   });
 }
 

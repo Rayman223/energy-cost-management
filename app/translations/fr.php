@@ -578,7 +578,7 @@ return [
     'dash.chart.water'     => 'Conso eau (m³)',
     'dash.status.result' => '{energy} — {period}. {result}',
     'dash.status.volume' => '{volume} m³. Coût indisponible sans tarif.',
-    'dash.status.year' => 'Mois avec données : {available}. Sans données : {missing}. Erreurs de chargement : {errors}.',
+    'dash.status.year' => 'Mois avec données : {available}. Mois indisponibles : {missing}. Erreurs de chargement : {errors}.',
     'dash.chart.show' => 'Afficher les données du graphique',
     'dash.chart.days' => '30 jours',
     'dash.chart.hint' => 'Les valeurs sont disponibles dans le tableau dépliant sous le graphique.',
