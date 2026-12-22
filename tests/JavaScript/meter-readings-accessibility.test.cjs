@@ -5,10 +5,11 @@ const { resolve } = require('node:path');
 const vm = require('node:vm');
 
 const source = readFileSync(resolve(__dirname, '../../app/public/assets/js/meter-readings.js'), 'utf8');
+const timezoneSource = readFileSync(resolve(__dirname, '../../app/public/assets/js/tz.js'), 'utf8');
 const response = (data, ok = true) => ({ ok, json: async () => data });
 const history = { page: 1, total: 77, per_page: 20, items: [{ reading_at: '2026-12-17 12:00:00' }] };
 
-function form(prefix, field, afterPageUpdate = fn => fn()) {
+function form(prefix, field, afterPageUpdate = fn => fn(), { timezone, initialHistory = history, meterId = '1' } = {}) {
   const elements = {};
   const document = { getElementById: id => elements[id], activeElement: null };
   function element(id, value = '') {
@@ -31,7 +32,7 @@ function form(prefix, field, afterPageUpdate = fn => fn()) {
   const input = element(prefix + '-' + field, '2700');
   const complement = prefix === 'battery' ? element('battery-discharge')
     : prefix === 'electricity' ? element('electricity-import_t2') : null;
-  const select = element(prefix === 'battery' ? 'battery-target' : prefix + '-meter', '1');
+  const select = element(prefix === 'battery' ? 'battery-target' : prefix + '-meter', meterId);
   select.selectedOptions = [element('option')];
   const feedback = element(prefix + '-feedback');
   const background = element(prefix + '-feedback-background');
@@ -55,7 +56,7 @@ function form(prefix, field, afterPageUpdate = fn => fn()) {
   const reloads = [];
   let started = false;
   function fetch(url, options) {
-    if (!started) return Promise.resolve(response(history));
+    if (!started) return Promise.resolve(response(initialHistory));
     const calls = options?.method === 'POST' ? posts : reloads;
     return new Promise((resolve, reject) => {
       const signal = options?.signal;
@@ -64,12 +65,17 @@ function form(prefix, field, afterPageUpdate = fn => fn()) {
     });
   }
   const timers = new Map();
-  vm.runInNewContext(source, {
+  const context = vm.createContext({
     document, window: { confirm: () => true, initTabs(_, onActivate) { activate = onActivate; } },
     fetch, afterPageUpdate, AbortController,
     setTimeout(fn, delay) { timers.set(fn, delay); return fn; },
     clearTimeout(fn) { timers.delete(fn); },
   });
+  if (timezone) {
+    context.window.APP_TIMEZONE = timezone;
+    vm.runInContext(timezoneSource, context);
+  }
+  vm.runInContext(source, context);
   started = true;
   button.focus();
   return { button, input, complement, select, date, feedback, deletion, deleteAll, tbody, latest, pager, document, posts, reloads, page, timers,
@@ -505,6 +511,53 @@ test('Deleting another row preserves the save result even when the shared refres
   }
 });
 
+for (const timezone of ['UTC', 'Europe/Brussels']) {
+  for (const [at, timestamp, neighbor] of [
+    ['2026-12-20 14:44:00', '2026-12-20T14:44:00Z', '2026-12-20 13:44:00'],
+    ['2026-07-20 14:44:00', '2026-07-20T14:44:00Z', '2026-07-20 12:44:00'],
+    ['2026-10-25 00:30:00', '2026-10-25T00:30:00Z', '2026-10-25 01:30:00'],
+    ['2026-10-25 01:30:00', '2026-10-25T01:30:00Z', '2026-10-25 00:30:00'],
+  ]) {
+    test(`Electricity deletion sends ${timestamp} with the selected meter in ${timezone}`, async () => {
+      const items = [at, neighbor].sort().reverse().map(reading_at => ({ reading_at }));
+      const initialHistory = { ...history, items, total: items.length };
+      const f = form('electricity', 'import_t1', undefined, { timezone, initialHistory, meterId: '23' });
+      await tick();
+      const renderedAt = Array.from(f.tbody.innerHTML.matchAll(/data-at="([^"]+)"/g), match => match[1]);
+      assert.deepEqual(renderedAt, items.map(row => row.reading_at));
+      if (timezone === 'Europe/Brussels' && at.startsWith('2026-10-25')) {
+        assert.equal(f.tbody.innerHTML.match(/<td>2026-10-25 02:30<\/td>/g)?.length, 2);
+      }
+
+      const selectedAt = renderedAt.find(value => value === at);
+      f.tbody.click({ target: { closest: () => ({ dataset: { at: selectedAt } }) } });
+      assert.equal(f.posts.length, 1);
+      assert.equal(f.posts[0].url, 'api?action=delete_electricity_reading');
+      assert.deepEqual(f.posts[0].body, { reading_at: timestamp, meter_id: '23' });
+      f.posts[0].resolve(response({ ok: true, deleted: 2 }));
+      await tick();
+      assert.match(f.reloads[0].url, /&meter_id=23$/);
+      f.reloads[0].resolve(response({ ...initialHistory, items: [{ reading_at: neighbor }], total: 1 }));
+      await tick();
+      assert.ok(!f.tbody.innerHTML.includes(`data-at="${at}"`));
+      assert.ok(f.tbody.innerHTML.includes(`data-at="${neighbor}"`));
+      assert.equal(f.deletion.textContent, '✓ Deleted.');
+    });
+  }
+}
+
+test('A missing electricity reading has distinct feedback and refreshes the history', async () => {
+  const f = form('electricity', 'import_t1');
+  await tick();
+  f.tbody.click({ target: { closest: () => ({ dataset: { at: history.items[0].reading_at } }) } });
+  f.posts[0].resolve(response({ ok: true, deleted: 0 }));
+  await tick();
+  f.reloads[0].resolve(response({ ...history, items: [], total: 0 }));
+  await tick();
+  assert.equal(f.deletion.textContent, 'No reading deleted.');
+  assert.doesNotMatch(f.tbody.innerHTML, /data-at=/);
+});
+
 test('Deleting the newly saved row cancels only its own delayed confirmation', async () => {
   const timers = [];
   const f = form('electricity', 'import_t1', fn => timers.push(fn));
@@ -516,7 +569,7 @@ test('Deleting the newly saved row cancels only its own delayed confirmation', a
   const at = history.items[0].reading_at;
   assert.ok(f.tbody.innerHTML.includes(`data-at="${at}"`));
   f.tbody.click({ target: { closest: () => ({ dataset: { at } }) } });
-  assert.equal(f.posts[1].body.reading_at, at);
+  assert.equal(f.posts[1].body.reading_at, '2026-12-17T12:00:00Z');
   f.posts[1].resolve(response({ ok: true, deleted: 1 }));
   await tick();
   f.reloads[1].resolve(response({ ...history, items: [], total: 0 }));

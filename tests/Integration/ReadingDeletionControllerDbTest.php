@@ -6,6 +6,7 @@ namespace Tests\Integration;
 
 use App\Domain\Meter;
 use App\Http\Controller\ReadingDeletionController;
+use App\Http\Controller\ReadingsController;
 use App\Http\MeterResolver;
 use App\Http\Request;
 use App\Http\ValidationException;
@@ -15,6 +16,7 @@ use App\Repository\MeterRepository;
 use App\Repository\UserRepository;
 use App\Repository\UtilityReadingRepository;
 use DateTimeImmutable;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Test d'intégration du contrôleur de suppression contre de vrais repositories :
@@ -103,6 +105,76 @@ final class ReadingDeletionControllerDbTest extends DatabaseTestCase
         self::assertSame(200, $res->status);
         self::assertSame(['ok' => true, 'deleted' => 2], $res->data);
         self::assertSame([], (new ElectricityReadingRepository($this->pdo(), $this->userId))->getHistory());
+    }
+
+    /** @return iterable<string, array{string, string, list<string>}> */
+    public static function electricityDeletionInstants(): iterable
+    {
+        $instants = [
+            'winter' => ['2026-12-20T14:44:00Z', ['2026-12-20T13:44:00Z']],
+            'summer' => ['2026-07-20T14:44:00Z', ['2026-07-20T12:44:00Z']],
+            'first repeated hour' => ['2026-10-25T00:30:00Z', ['2026-10-25T01:30:00Z', '2026-10-24T22:30:00Z']],
+            'second repeated hour' => ['2026-10-25T01:30:00Z', ['2026-10-25T00:30:00Z', '2026-10-24T23:30:00Z']],
+        ];
+        foreach (['UTC', 'Europe/Brussels'] as $timezone) {
+            foreach ($instants as $name => [$target, $neighbors]) {
+                yield "$timezone $name" => [$timezone, $target, $neighbors];
+            }
+        }
+    }
+
+    /** @param list<string> $neighbors */
+    #[DataProvider('electricityDeletionInstants')]
+    public function testDeleteElectricityReadingByExplicitUtcTargetsOnlySelectedHistoryRow(
+        string $timezone,
+        string $target,
+        array $neighbors,
+    ): void {
+        $previousTimezone = date_default_timezone_get();
+        date_default_timezone_set($timezone);
+        try {
+            $meters = new MeterRepository($this->pdo(), $this->userId);
+            $otherId = $meters->insert(new Meter(id: 0, energyType: 'electricity', label: 'Maison'));
+            $selectedId = $meters->insert(new Meter(id: 0, energyType: 'electricity', label: 'Atelier'));
+            $electricity = new ElectricityReadingRepository($this->pdo(), $this->userId);
+            $selected = $electricity->forMeter($selectedId);
+            $other = $electricity->forMeter($otherId);
+            $indexes = ['import_t1' => 100.0, 'import_t2' => 200.0];
+            foreach ([$target, ...$neighbors] as $at) {
+                $selected->insertIndexes(new DateTimeImmutable($at), $indexes);
+            }
+            $other->insertIndexes(new DateTimeImmutable($target), $indexes);
+
+            $readings = new ReadingsController(
+                $electricity,
+                new UtilityReadingRepository($this->pdo(), $this->userId, 'gas'),
+                new UtilityReadingRepository($this->pdo(), $this->userId, 'water'),
+                meters: new MeterResolver($meters),
+            );
+            $historyRequest = new Request('GET', ['action' => 'electricity_history', 'meter_id' => $selectedId], []);
+            $before = $readings->electricityHistory($historyRequest)->data;
+            $otherHistory = $other->getHistory();
+            $targetInHistory = str_replace('T', ' ', substr($target, 0, -1));
+            self::assertSame(count($neighbors) + 1, $before['total']);
+            self::assertContains($targetInHistory, array_column($before['items'], 'reading_at'));
+            self::assertSame([$targetInHistory], array_column($otherHistory, 'reading_at'));
+
+            $controller = $this->controller();
+            $request = $this->post('delete_electricity_reading', ['reading_at' => $target, 'meter_id' => $selectedId]);
+            $result = $controller->electricityReading($request);
+            self::assertSame(200, $result->status);
+            self::assertSame(['ok' => true, 'deleted' => 2], $result->data);
+            self::assertSame(['ok' => true, 'deleted' => 0], $controller->electricityReading($request)->data);
+
+            $after = $readings->electricityHistory($historyRequest)->data;
+            self::assertSame($before['total'] - 1, $after['total']);
+            $remaining = array_column($before['items'], null, 'reading_at');
+            unset($remaining[$targetInHistory]);
+            self::assertSame(array_values($remaining), $after['items']);
+            self::assertSame($otherHistory, $other->getHistory());
+        } finally {
+            date_default_timezone_set($previousTimezone);
+        }
     }
 
     public function testDeleteElectricityReadingWithBadTimestampThrows(): void

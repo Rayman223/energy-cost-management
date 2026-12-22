@@ -1,0 +1,9 @@
+{
+  "version": "1.3.33",
+  "announcements": {
+    "en": {
+      "title": "Version 1.3.33",
+      "content": "**Fixes**\n- Delete the selected electricity reading at its exact instant, including when PHP uses a non-UTC timezone or two readings display the same local time during the autumn clock change.\n\n**Tests**\n- Cover the deletion request and history refresh in JavaScript. Verify in MariaDB that deletion removes only the selected reading, preserves neighboring times and other meters, and reports when no reading matches."
+    }
+  }
+}
