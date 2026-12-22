@@ -144,6 +144,11 @@ $meterSelect = function (string $prefix, string $energyType) use ($metersByEnerg
   <div class="error-banner"><strong>⚠ <?= $this->te('dash.db_offline') ?></strong><?= $this->e($dbError) ?></div>
   <?php endif; ?>
 
+  <?php // Relais des confirmations qui arrivent après un changement d’onglet. ?>
+  <?php foreach ($energyLabels + ['battery' => $this->t('battery.title')] as $prefix => $label): ?>
+    <div class="sr-only" id="<?= $this->e($prefix) ?>-feedback-background" data-label="<?= $this->e($label) ?>" role="status" aria-atomic="true"></div>
+  <?php endforeach; ?>
+
   <div class="readings-tabs" data-readings-tabs aria-labelledby="readings-title" hidden>
     <?php foreach ($energyLabels as $energy => $label): ?>
     <button type="button" id="readings-tab-<?= $this->e($energy) ?>" aria-controls="readings-<?= $this->e($energy) ?>">

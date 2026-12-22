@@ -34,6 +34,12 @@ function form(prefix, field, afterPageUpdate = fn => fn()) {
   const select = element(prefix === 'battery' ? 'battery-target' : prefix + '-meter', '1');
   select.selectedOptions = [element('option')];
   const feedback = element(prefix + '-feedback');
+  const background = element(prefix + '-feedback-background');
+  background.dataset = { label: prefix };
+  const panel = { hidden: false, querySelectorAll: () => [feedback] };
+  feedback.closest = () => panel;
+  document.querySelector = () => ({});
+  let activate;
   const deletion = element(prefix + '-del-feedback');
   const deleteAll = element(prefix + '-delete-all');
   const tbody = element(prefix + '-tbody');
@@ -59,13 +65,15 @@ function form(prefix, field, afterPageUpdate = fn => fn()) {
   }
   const timers = new Map();
   vm.runInNewContext(source, {
-    document, window: { confirm: () => true }, fetch, afterPageUpdate, AbortController,
+    document, window: { confirm: () => true, initTabs(_, onActivate) { activate = onActivate; } },
+    fetch, afterPageUpdate, AbortController,
     setTimeout(fn, delay) { timers.set(fn, delay); return fn; },
     clearTimeout(fn) { timers.delete(fn); },
   });
   started = true;
   button.focus();
   return { button, input, complement, select, date, feedback, deletion, deleteAll, tbody, latest, pager, document, posts, reloads, page, timers,
+    background, panel, reopen() { panel.hidden = false; activate(panel); },
     nextPage: () => pager.click({ target: next }) };
 }
 
@@ -94,6 +102,7 @@ for (const [prefix, field] of Object.entries({
     assert.equal(f.button.textContent, 'Save');
     assert.equal(f.button.hasAttribute('aria-disabled'), false);
     assert.equal(f.feedback.textContent, '✓ Saved.');
+    assert.equal(f.background.textContent, '');
     assert.equal(f.timers.size, 0);
     assert.equal(f.input.value, '');
     assert.match(f.page.textContent, /77/);
@@ -104,6 +113,49 @@ for (const [prefix, field] of Object.entries({
     assert.equal(f.page.getAttribute('aria-live'), 'polite');
     assert.match(f.page.textContent, /Page 2/);
     assert.equal(f.feedback.textContent, '✓ Saved.');
+  });
+
+  test(`${prefix}: switching tabs during a save announces the result outside the hidden panel`, async () => {
+    const f = form(prefix, field);
+    const pending = f.button.click();
+    f.posts[0].resolve(response({ ok: true }));
+    await tick();
+    f.panel.hidden = true;
+    const otherTab = {};
+    f.document.activeElement = otherTab;
+    f.reloads[0].resolve(response(history));
+    await pending;
+    assert.equal(f.background.textContent, prefix + ' — ✓ Saved.');
+    assert.equal(f.document.activeElement, otherTab);
+    f.reopen();
+    assert.equal(f.background.textContent, '');
+    assert.equal(f.feedback.textContent, '✓ Saved.');
+  });
+
+  test(`${prefix}: holding Enter past the response cannot submit again or clear feedback`, async () => {
+    for (const ok of [true, false]) {
+      const f = form(prefix, field);
+      function enter(repeat) {
+        let prevented = false;
+        f.button.keydown({ key: 'Enter', repeat, preventDefault() { prevented = true; } });
+        if (!prevented) return f.button.click();
+      }
+      const pending = enter(false);
+      f.posts[0].resolve(response({ ok, error: 'Rejected' }, ok));
+      if (ok) {
+        await tick();
+        f.reloads[0].resolve(response(history));
+      }
+      await pending;
+      enter(true);
+      assert.equal(f.posts.length, 1);
+      assert.equal(f.feedback.textContent, ok ? '✓ Saved.' : '✗ Rejected');
+      f.input.value = '42';
+      const retry = enter(false);
+      assert.equal(f.posts.length, 2);
+      f.posts[1].reject(new Error());
+      await retry;
+    }
   });
 
   test(`${prefix}: a stalled history cannot indefinitely delay a successful save`, async () => {
@@ -229,6 +281,32 @@ for (const [prefix, field] of Object.entries({
     assert.equal(f.deleteAll.disabled, false);
   });
 
+  test(`${prefix}: expiring a save refresh after a switch replaces loading with a recoverable error`, async () => {
+    const f = form(prefix, field);
+    await tick();
+    f.select.value = '2';
+    const switching = f.select.change();
+    const pending = f.button.click();
+    f.posts[0].resolve(response({ ok: true }));
+    await switching;
+    assert.ok(f.reloads[0].signal.aborted);
+    assert.match(f.tbody.innerHTML, /Loading…/);
+    const [expire] = f.timers.keys();
+    expire();
+    await pending;
+    assert.ok(f.reloads[1].signal.aborted);
+    assert.equal(f.feedback.textContent, '✓ Saved. Could not refresh the history.');
+    assert.match(f.tbody.innerHTML, /Loading failed/);
+    assert.doesNotMatch(f.tbody.innerHTML, /data-del/);
+    assert.ok(f.deleteAll.disabled && f.pager.hidden);
+    f.select.value = '1';
+    const retry = f.select.change();
+    f.reloads[2].resolve(response(history));
+    await retry;
+    assert.match(f.tbody.innerHTML, /data-del/);
+    assert.equal(f.deleteAll.disabled, false);
+  });
+
   test(`${prefix}: returning to the saved meter during the announcement delay distinguishes loading from failure`, async () => {
     for (const failed of [false, true]) {
       const timers = [];
@@ -252,6 +330,35 @@ for (const [prefix, field] of Object.entries({
     }
   });
 
+  test(`${prefix}: switching targets clears only inherited values and identifies the submitted target`, async () => {
+    for (const edited of [false, true]) {
+      const f = form(prefix, field);
+      f.select.length = 2;
+      f.select.selectedOptions[0].label = 'A';
+      const pending = f.button.click();
+      f.select.value = '2';
+      f.select.selectedOptions[0].label = 'B';
+      const switched = f.select.change();
+      if (edited) {
+        f.input.value = '';
+        f.input.input();
+        f.input.value = '2700';
+        f.input.input();
+      }
+      f.reloads[0].resolve(response(history));
+      await switched;
+      f.posts[0].resolve(response({ ok: true }));
+      await pending;
+      assert.equal(f.feedback.textContent, 'A — ✓ Saved.');
+      assert.equal(f.input.value, edited ? '2700' : '');
+      assert.equal(f.reloads.length, 1);
+      if (!edited) {
+        await f.button.click();
+        assert.equal(f.posts.length, 1);
+      }
+    }
+  });
+
   test(`${prefix}: real closure takes precedence during a save`, async () => {
     const f = form(prefix, field);
     const pending = f.button.click();
@@ -262,7 +369,7 @@ for (const [prefix, field] of Object.entries({
     await pending;
     assert.equal(f.button.disabled, true);
     assert.equal(f.document.activeElement, f.date);
-    assert.equal(f.input.value, '2700');
+    assert.equal(f.input.value, '');
     assert.equal(f.reloads.length, 1);
     await f.button.click();
     assert.equal(f.posts.length, 1);

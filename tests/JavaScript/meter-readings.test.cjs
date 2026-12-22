@@ -22,7 +22,7 @@ async function submitReading(prefix, indexId, defaultReadingAtUtc, { date = '202
         'electricity-export_t2', 'electricity-production', 'battery-charge', 'battery-discharge',
         indexId,
     ]) {
-        elements[id] = { id, value: id === indexId ? '12' : '' };
+        elements[id] = { id, value: id === indexId ? '12' : '', addEventListener() {} };
     }
     const submitted = [];
     const context = vm.createContext({

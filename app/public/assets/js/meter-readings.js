@@ -11,7 +11,13 @@ const METER_DATA = (() => {
 })();
 const METER_I18N = METER_DATA.i18n || {};
 
-window.initTabs?.(document.querySelector('[data-readings-tabs]'));
+window.initTabs?.(document.querySelector('[data-readings-tabs]'), panel => {
+  // Au retour, le résultat est déjà lisible sous son formulaire.
+  for (const feedback of panel.querySelectorAll('.gas-form [role="status"]')) {
+    const background = document.getElementById(feedback.id + '-background');
+    if (background) background.textContent = '';
+  }
+});
 
 // `params` substitue les jetons `{nom}` du libellé, comme Translator::t() côté
 // PHP et tr() dans dashboard.js. Passe unique : une valeur substituée qui
@@ -56,6 +62,13 @@ function setFeedback(id, text, cls = '') {
   if (!feedback) return;
   feedback.textContent = text;
   feedback.className = `form-feedback ${cls}`.trim();
+  // Un panneau masqué ne peut pas annoncer la fin de la sauvegarde.
+  // Utiliser son relais uniquement dans ce cas pour éviter une double lecture.
+  const background = document.getElementById(id + '-background');
+  if (background) {
+    background.textContent = text && feedback.closest('.readings-panel')?.hidden
+      ? `${background.dataset.label} — ${text}` : '';
+  }
 }
 
 // Compteur visé par une saisie ou une lecture d'historique (#55). Le <select>
@@ -289,17 +302,21 @@ function keepFocusInPager(prev, next) {
 // Charge une page et rend le tableau. `page` par défaut : celle affichée
 // (rechargement en place) ; la navigation passe la page visée. Renvoie la
 // réponse, null en cas d’échec et undefined si une autre demande a pris le relais.
-function loadHistory(prefix, ...args) {
+function loadHistory(prefix, action, emptyLabel, render = renderReadings, ...args) {
   // Une sauvegarde qui attend l’ancienne page doit pouvoir suivre la nouvelle
   // sans attendre la fin d’un téléchargement devenu inutile.
   latestHistory.get(prefix)?.controller.abort();
   const controller = new AbortController();
-  const request = fetchHistory(controller.signal, prefix, ...args);
-  latestHistory.set(prefix, { controller, request });
+  const request = fetchHistory(controller.signal, prefix, action, emptyLabel, render, ...args);
+  latestHistory.set(prefix, { controller, request, render });
   return request;
 }
 
-async function fetchHistory(signal, prefix, action, emptyLabel, render = renderReadings, page = pageState[prefix], extraQuery = '', announcePage = false) {
+function showTargetLoadError(prefix, render) {
+  if (pendingTargets.has(prefix)) render(`${prefix}-tbody`, [], tr('loadError', 'Loading failed.'));
+}
+
+async function fetchHistory(signal, prefix, action, emptyLabel, render, page = pageState[prefix], extraQuery = '', announcePage = false) {
   const deleteAll = document.getElementById(`${prefix}-delete-all`);
   if (pendingTargets.has(prefix)) {
     // Une ligne de l’ancien compteur ne doit jamais pouvoir supprimer un
@@ -315,7 +332,7 @@ async function fetchHistory(signal, prefix, action, emptyLabel, render = renderR
     if (signal.aborted) return;
     // Une nouvelle tentative ne répare l’échec qu’une fois la page affichée.
     if (!visibleReadings.has(prefix)) visibleReadings.set(prefix, null);
-    if (pendingTargets.has(prefix)) render(`${prefix}-tbody`, [], tr('loadError', 'Loading failed.'));
+    showTargetLoadError(prefix, render);
     return null;
   }
   // La pagination n’annonce que les changements demandés par l’utilisateur.
@@ -434,7 +451,11 @@ async function refreshAfterSave(prefix, sameTarget) {
   const timeout = new Promise(resolve => {
     timer = setTimeout(() => {
       // Ne pas annuler une pagination ou un changement de compteur.
-      if (latestHistory.get(prefix) === initial) initial.controller.abort();
+      if (latestHistory.get(prefix) === initial) {
+        initial.controller.abort();
+        // Aucune demande ne prend le relais du chargement de cette cible.
+        showTargetLoadError(prefix, initial.render);
+      }
       if (sameTarget() && !visibleReadings.has(prefix)) visibleReadings.set(prefix, null);
       resolve(null);
     }, SAVE_REFRESH_TIMEOUT_MS);
@@ -455,12 +476,14 @@ async function submitReading(prefix) {
   // aria-disabled garde le focus mais ne bloque pas une seconde activation.
   if (!btn || btn.disabled || lastAction.get(feedbackId)?.pending) return;
   const { date, at, timestamp } = readingAt(prefix);
-  const selected = closureSelect(prefix)?.value || '';
+  const select = closureSelect(prefix);
+  const selected = select?.value || '';
+  const targetLabel = select?.length > 1 ? select.selectedOptions[0]?.label : '';
   const sameTarget = () => (closureSelect(prefix)?.value || '') === selected;
   const payload = { reading_at: timestamp, [prefix === 'battery' ? 'battery_id' : 'meter_id']: selected };
   const fields = valueFieldsOf(prefix);
   const values = fields.map(field => field.value);
-  const submission = { selected, at, saved: false, pending: false, deletion: false, removed: false };
+  const submission = { selected, at, edited: new Set(), saved: false, pending: false, deletion: false, removed: false };
   const report = beginFeedback(feedbackId, submission);
   for (const [i, raw] of values.entries()) {
     if (raw === '') continue;
@@ -502,16 +525,14 @@ async function submitReading(prefix) {
     submission.saved = true;
     if (prefix !== 'battery') markMeterDeclared(prefix);
 
-    // Ne jamais effacer une nouvelle saisie ni recharger le mauvais compteur.
-    if (sameTarget()) {
-      if (readingAt(prefix).at === at) {
-        // Un autre registre a pu être saisi pour compléter le même instant.
-        fields.forEach((field, i) => {
-          if (values[i] !== '' && field.value === values[i]) field.value = '';
-        });
-      }
-      await refreshAfterSave(prefix, sameTarget);
+    // Un changement de compteur ne doit pas reporter les index enregistrés
+    // sur le suivant. Préserver toute ressaisie, même d’une valeur identique.
+    if (!sameTarget() || readingAt(prefix).at === at) {
+      fields.forEach((field, i) => {
+        if (values[i] !== '' && field.value === values[i] && !submission.edited.has(field)) field.value = '';
+      });
     }
+    if (sameTarget()) await refreshAfterSave(prefix, sameTarget);
   } catch {
     message = submission.saved ? refreshFailed() : tr('networkError', '✗ Network error.');
   } finally {
@@ -532,7 +553,7 @@ async function submitReading(prefix) {
         else if (visible === null) message = refreshFailed();
       }
     }
-    report(message, submission.saved ? 'ok' : 'err');
+    report(targetLabel ? `${targetLabel} — ${message}` : message, submission.saved ? 'ok' : 'err');
   }
 }
 
@@ -742,7 +763,18 @@ document.getElementById('battery-delete-all')?.addEventListener('click', () => {
 // suit la même règle — et depuis #68 le même verrou de fin de service, d'où sa
 // présence ici plutôt que dans un écouteur à part.
 ['electricity', 'gas', 'water', 'battery'].forEach((prefix) => {
-  document.getElementById(`${prefix}-btn`)?.addEventListener('click', () => submitReading(prefix));
+  const button = document.getElementById(`${prefix}-btn`);
+  button?.addEventListener('keydown', event => {
+    // Entrée maintenue déclenche des clics natifs même après la réponse.
+    if (event.key === 'Enter' && event.repeat) event.preventDefault();
+  });
+  button?.addEventListener('click', () => submitReading(prefix));
+  for (const field of valueFieldsOf(prefix)) {
+    field.addEventListener('input', () => {
+      const submission = lastAction.get(`${prefix}-feedback`);
+      if (submission?.pending) submission.edited.add(field);
+    });
+  }
   closureSelect(prefix)?.addEventListener('change', () => {
     syncClosedState(prefix);
     pendingTargets.add(prefix);
