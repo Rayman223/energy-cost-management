@@ -363,6 +363,29 @@ const rows = [
 ];
 const cells = row => row.children.map(cell => cell.textContent);
 
+for (const [kind, range, canvas, field, unit] of [
+  ['electricity', 30, 'energyChart', 'import_t1', 'kWh'],
+  ['electricity', 365, 'energyChart', 'import_t1', 'kWh'],
+  ['gas', 12, 'gasChart', 'delta_m3', 'm³'],
+  ['water', 12, 'waterChart', 'delta_m3', 'm³'],
+]) {
+  test(`${kind} (${range}): tooltip and table share localized precision down to thousandths`, async () => {
+    const { context, get, pending, plots, flush } = dashboard();
+    context.loadChart(kind, range);
+    pending[0].finish([0.001, 0, 1.25, null].map((value, i) => ({
+      month: `2025-0${i + 1}`, day: `2025-01-0${i + 1}`, [field]: value,
+    })));
+    await flush();
+    const table = get(canvas + '-data').children[0];
+    const dataset = plots[0].data.datasets[0];
+    const tooltip = plots[0].options.plugins.tooltip.callbacks.label;
+    for (const [i, expected] of ['0,001', '0', '1,25', 'Indisponible'].entries()) {
+      assert.equal(cells(table.body.children[i])[1], expected);
+      assert.equal(tooltip({ dataset, raw: dataset.data[i] }), ` ${dataset.label}: ${expected} ${unit}`);
+    }
+  });
+}
+
 for (const chart of ['ok', 'missing', 'broken']) {
   test(`Electricity table is independent of Chart.js (${chart}) and shares its series`, async () => {
     const { activate, get, pending, plots, flush } = dashboard({ chart });

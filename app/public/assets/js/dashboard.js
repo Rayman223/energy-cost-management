@@ -1147,13 +1147,14 @@ function monthLabel(ym) {
   return txt.charAt(0).toUpperCase() + txt.slice(1);
 }
 
-// Options Chart.js communes. Seuls l'unité
-// affichée (kWh / m³), le nombre de décimales du tooltip et l'empilement de
-// l'axe X varient d'un graphe à l'autre — factorisés ici pour éviter la
-// divergence de thème entre le graphe électricité et les graphes volume.
+// Les infobulles et le tableau conservent les millièmes fournis par l’API.
+const chartNumber = new Intl.NumberFormat(APP_LOCALE, { maximumFractionDigits: 3 });
+function formatChartValue(value) {
+  return value === null ? tr('dash.chart.missing') : chartNumber.format(value);
+}
+
 function chartOptions(electricity) {
   const unit = electricity ? 'kWh' : 'm³';
-  const decimals = electricity ? 2 : 3;
   const theme = getComputedStyle(document.documentElement);
   const text = theme.getPropertyValue('--text').trim();
   const grid = theme.getPropertyValue('--border').trim();
@@ -1166,7 +1167,7 @@ function chartOptions(electricity) {
       tooltip: {
         backgroundColor: '#111318', borderColor: '#1f2530', borderWidth: 1,
         titleColor: '#c8d0dc', bodyColor: '#8899a8',
-        callbacks: { label: ctx => ` ${ctx.dataset.label}: ${ctx.raw === null ? tr('dash.chart.missing') : ctx.raw.toFixed(decimals)} ${unit}` },
+        callbacks: { label: ctx => ` ${ctx.dataset.label}: ${formatChartValue(ctx.raw)} ${unit}` },
       },
     },
     scales: {
@@ -1230,7 +1231,6 @@ function chartTable(caption, rows, datasets, monthly, electricity) {
   table.createCaption().textContent = caption;
   const header = table.createTHead().insertRow();
   const body = table.createTBody();
-  const number = new Intl.NumberFormat(APP_LOCALE, { maximumFractionDigits: 3 });
   const date = new Intl.DateTimeFormat(APP_LOCALE, {
     month: 'long', year: 'numeric', day: monthly ? undefined : 'numeric', timeZone: 'UTC',
   });
@@ -1249,8 +1249,7 @@ function chartTable(caption, rows, datasets, monthly, electricity) {
     const label = date.format(new Date(monthly ? point.month + '-01' : point.day));
     heading(row, point.partial ? tr('dash.chart.partial', { date: label }) : label, 'row');
     for (const series of datasets) {
-      const value = series.data[index];
-      row.insertCell().textContent = value === null ? tr('dash.chart.missing') : number.format(value);
+      row.insertCell().textContent = formatChartValue(series.data[index]);
     }
   });
   return table;
