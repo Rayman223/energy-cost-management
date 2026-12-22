@@ -201,6 +201,12 @@ function markMeterDeclared(prefix) {
   }
 }
 
+// L’API interprète les dates sans fuseau dans le fuseau PHP. Les horodatages
+// stockés et renvoyés dans l’historique sont déjà en UTC.
+function dbUtcToApiTimestamp(at) {
+  return at.replace(' ', 'T') + 'Z';
+}
+
 function readingAt(prefix) {
   const dateInput = document.getElementById(`${prefix}-date`);
   const timeInput = document.getElementById(`${prefix}-time`);
@@ -213,9 +219,7 @@ function readingAt(prefix) {
   if (!at) {
     at = window.TZ ? window.TZ.localInputToDbUtc(date, time) : `${date} ${time}:00`;
   }
-  // L'API lit les dates sans fuseau dans le fuseau PHP. L'historique renvoie
-  // les dates UTC au format de la base, utilisé pour retrouver le relevé.
-  return { date, at, timestamp: at.replace(' ', 'T') + 'Z' };
+  return { date, at, timestamp: dbUtcToApiTimestamp(at) };
 }
 
 // Formate un index de compteur (m³ ou kWh) : 3 décimales, séparateur de milliers.
@@ -744,7 +748,10 @@ function wirePager(prefix) {
 // La cible est relue au moment du clic : elle a pu changer depuis le rendu.
 wireRowDeletion('gas-tbody', 'delete_gas_reading', (btn) => ({ id: parseInt(btn.dataset.id, 10), meter_id: meterTarget('gas') }), 'gas-del-feedback', reloadGas);
 wireRowDeletion('water-tbody', 'delete_water_reading', (btn) => ({ id: parseInt(btn.dataset.id, 10), meter_id: meterTarget('water') }), 'water-del-feedback', reloadWater);
-wireRowDeletion('electricity-tbody', 'delete_electricity_reading', (btn) => ({ reading_at: btn.dataset.at, meter_id: meterTarget('electricity') }), 'electricity-del-feedback', loadElectricityHistory);
+wireRowDeletion('electricity-tbody', 'delete_electricity_reading', (btn) => ({
+  reading_at: dbUtcToApiTimestamp(btn.dataset.at),
+  meter_id: meterTarget('electricity'),
+}), 'electricity-del-feedback', loadElectricityHistory);
 // La cible est relue au moment du clic : elle a pu changer depuis le rendu.
 wireRowDeletion('battery-tbody', 'delete_battery_reading', (btn) => ({ id: parseInt(btn.dataset.id, 10), battery_id: batteryTarget() }), 'battery-del-feedback', reloadBattery);
 
