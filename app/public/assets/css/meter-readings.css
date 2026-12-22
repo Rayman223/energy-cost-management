@@ -122,6 +122,7 @@
 }
 .readings .gas-history { overflow: auto; }
 .readings .gas-history :is(th, td) { padding-inline: 12px; }
+.readings .form-feedback { overflow-wrap: anywhere; }
 .readings-history .form-feedback:empty,
 .readings .gas-form .form-feedback:empty { margin: 0; min-height: 0; }
 .readings .pager { flex-wrap: wrap; }
