@@ -216,6 +216,15 @@ final class MeterReadingsPageTest extends TestCase
         $document->loadHTML('<?xml encoding="UTF-8">' . $this->render([$this->battery(null)]), LIBXML_NOERROR | LIBXML_NOWARNING);
         $xpath = new DOMXPath($document);
 
+        foreach (['electricity', 'gas', 'water', 'battery'] as $prefix) {
+            $feedback = '//*[@id="' . $prefix . '-feedback"]';
+            self::assertSame('status', $xpath->evaluate('string(' . $feedback . '/@role)'));
+            self::assertSame('true', $xpath->evaluate('string(' . $feedback . '/@aria-atomic)'));
+            $relay = '//main/div[@id="' . $prefix . '-feedback-background" and @role="status" and @aria-atomic="true" and @class="sr-only"]';
+            $title = $xpath->evaluate('string(//*[@id="readings-' . $prefix . '-title"])');
+            self::assertNotEmpty($title);
+            self::assertSame($title, $xpath->evaluate('string(' . $relay . '/@data-label)'));
+        }
         self::assertSame(3.0, $xpath->evaluate('count(//*[@data-readings-tabs and @hidden]/button)'));
         $energies = ['electricity' => ['Électricité', '⚡'], 'gas' => ['Gaz', '🔥'], 'water' => ['Eau', '💧']];
         foreach ($energies as $energy => [$label, $icon]) {

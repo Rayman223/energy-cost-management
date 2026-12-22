@@ -14,7 +14,7 @@ async function submitReading(prefix, indexId, defaultReadingAtUtc, { date = '202
         'meter-data': { textContent: JSON.stringify({ timezone: 'Europe/Brussels', defaultReadingAtUtc }) },
         [`${prefix}-date`]: { defaultValue: '2026-10-25', value: date, addEventListener() {} },
         [`${prefix}-time`]: { defaultValue: '02:30', value: time },
-        [`${prefix}-btn`]: { textContent: 'Save', addEventListener() {} },
+        [`${prefix}-btn`]: { textContent: 'Save', setAttribute() {}, removeAttribute() {}, addEventListener(type, fn) { this[type] = fn; } },
         [`${prefix}-feedback`]: feedback,
     };
     for (const id of [
@@ -22,28 +22,25 @@ async function submitReading(prefix, indexId, defaultReadingAtUtc, { date = '202
         'electricity-export_t2', 'electricity-production', 'battery-charge', 'battery-discharge',
         indexId,
     ]) {
-        elements[id] = { value: id === indexId ? '12' : '' };
+        elements[id] = { id, value: id === indexId ? '12' : '', addEventListener() {} };
     }
     const submitted = [];
     const context = vm.createContext({
         document: { getElementById: id => elements[id] ?? null, querySelector: () => null },
-        window: {},
+        window: {}, afterPageUpdate: fn => fn(), AbortController, setTimeout, clearTimeout,
         async fetch(url, options) {
             if (options?.method === 'POST') {
                 submitted.push(JSON.parse(options.body).reading_at);
-                return { json: async () => ({ ok: true }) };
+                return { ok: true, json: async () => ({ ok: true }) };
             }
             const items = submitted.map(at => ({ reading_at: at.replace('T', ' ').slice(0, -1) }));
-            return { json: async () => ({ items }) };
+            return { ok: true, json: async () => ({ items }) };
         },
     });
     vm.runInContext(timezoneSource, context);
     vm.runInContext(meterReadingsSource, context);
 
-    if (prefix === 'electricity') await context.submitElectricity();
-    else if (prefix === 'battery') await context.submitBattery();
-    else await context.submitUtility(prefix, `${prefix}_entry`);
-
+    await elements[`${prefix}-btn`].click();
     assert.equal(submitted.length, 1);
     assert.equal(feedback.textContent, '✓ Saved.');
     return submitted[0];

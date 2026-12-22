@@ -1,3 +1,16 @@
+// Les mises à jour du tableau de bord et des relevés émettent beaucoup
+// d’événements d’accessibilité. Orca 48 ignore les insertions rapprochées
+// (< 100 ms), même celles de l’horloge. Attendre la fin du rendu puis, si
+// nécessaire, laisser passer le dernier changement de seconde du bandeau.
+let lastClockUpdate = 0;
+function afterPageUpdate(announce) {
+  setTimeout(() => {
+    const elapsed = Date.now() - lastClockUpdate;
+    if (elapsed < 150) setTimeout(announce, 150 - elapsed);
+    else announce();
+  }, 200);
+}
+
 // ── Horloge du header applicatif (#193, #200) ───────────────────────────────
 // Alimente l'horloge du bandeau commun (partial _header.php) présent sur toutes
 // les pages de la coquille app. Chargé en `defer`. Défensif : ne fait rien si le
@@ -39,6 +52,7 @@
     // `wall`. Passer un éventuel '24' (minuit rendu par Safari, jour = veille) à
     // Date.UTC bascule proprement au lendemain : heure ET date restent cohérentes.
     const wall = new Date(Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second));
+    lastClockUpdate = Date.now();
     timeEl.textContent = `${pad(wall.getUTCHours())}:${pad(wall.getUTCMinutes())}:${pad(wall.getUTCSeconds())}`;
     dateEl.textContent = `${DAYS[wall.getUTCDay()]} ${wall.getUTCDate()} ${MONTHS[wall.getUTCMonth()]} ${wall.getUTCFullYear()}`;
   }

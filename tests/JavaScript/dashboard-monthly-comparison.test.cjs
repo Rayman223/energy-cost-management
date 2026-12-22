@@ -18,6 +18,8 @@ const energyPrefixes = ['', 'gas-', 'water-'];
 function makeNode() {
   const childrenBySelector = new Map();
   return {
+    setAttribute(key, value) { this[key] = value; },
+    getAttribute(key) { return this[key]; },
     innerHTML: '', textContent: '', offsetHeight: 320, style: {}, dataset: {}, children: [],
     classList: { toggle() {}, remove() {} },
     addEventListener(event, listener) { this[event] = listener; },
@@ -36,11 +38,12 @@ test('Le rapport annuel partage une requête en cours quand on revient à la mê
   ].map(id => [id, makeNode()]));
   const pending = [];
   const money = new Intl.NumberFormat('fr', { style: 'currency', currency: 'EUR' });
-  vm.runInNewContext(source.slice(annualStart, gasStart), {
+  const moneySource = source.slice(source.indexOf('const expenseFormats'), source.indexOf('// Prix unitaire'));
+  vm.runInNewContext(moneySource + source.slice(annualStart, gasStart), {
     document: { getElementById: id => nodes.get(id) },
     fetch: url => new Promise(resolve => pending.push({ url, resolve })),
     window: { __INIT_YEAR__: 2026 },
-    APP_LOCALE: 'fr', APP_CURRENCY: 'EUR', _moneyFmt: money,
+    APP_LOCALE: 'fr', APP_CURRENCY: 'EUR',
     tr: key => key, escapeHtml: value => value, reasonHtml: () => '',
   });
   nodes.get('annual-nav-prev').click();
@@ -83,7 +86,10 @@ function runCostDashboard(locale, data, fetchMonth, currency = 'EUR', month = 6)
   ], { encoding: 'utf8' }));
   const nodes = new Map();
   for (const prefix of energyPrefixes) {
-    for (const id of ['cost-content', 'nav-label', 'nav-prev', 'nav-next', 'mode-month', 'mode-year', 'year-overview-wrap', 'year-overview-grid']) {
+    const panel = 'dashboard-' + (prefix.slice(0, -1) || 'electricity');
+    nodes.set(panel, makeNode());
+    nodes.set(panel + '-title', { textContent: catalog['meters.energy.' + panel.slice(10)] });
+    for (const id of ['cost-status', 'cost-content', 'nav-label', 'nav-prev', 'nav-next', 'mode-month', 'mode-year', 'year-overview-wrap', 'year-overview-grid']) {
       nodes.set(prefix + id, makeNode());
     }
   }
@@ -104,7 +110,7 @@ function runCostDashboard(locale, data, fetchMonth, currency = 'EUR', month = 6)
   document.body.querySelector('.wrap').offsetHeight = 2400;
   vm.runInNewContext(costNavigationSource, {
     document,
-    fetch: fetchMonth,
+    fetch: fetchMonth, afterPageUpdate: fn => fn(),
     window,
   });
   return { nodes, catalog, window, document };

@@ -144,6 +144,11 @@ $meterSelect = function (string $prefix, string $energyType) use ($metersByEnerg
   <div class="error-banner"><strong>⚠ <?= $this->te('dash.db_offline') ?></strong><?= $this->e($dbError) ?></div>
   <?php endif; ?>
 
+  <?php // Relais des confirmations qui arrivent après un changement d’onglet. ?>
+  <?php foreach ($energyLabels + ['battery' => $this->t('battery.title')] as $prefix => $label): ?>
+    <div class="sr-only" id="<?= $this->e($prefix) ?>-feedback-background" data-label="<?= $this->e($label) ?>" role="status" aria-atomic="true"></div>
+  <?php endforeach; ?>
+
   <div class="readings-tabs" data-readings-tabs aria-labelledby="readings-title" hidden>
     <?php foreach ($energyLabels as $energy => $label): ?>
     <button type="button" id="readings-tab-<?= $this->e($energy) ?>" aria-controls="readings-<?= $this->e($energy) ?>">
@@ -184,7 +189,7 @@ $meterSelect = function (string $prefix, string $energyType) use ($metersByEnerg
       </div>
       <div class="form-feedback" id="electricity-closure-state" hidden></div>
       <button type="button" class="btn btn-amber" id="electricity-btn"><?= $this->te('common.save') ?></button>
-      <div class="form-feedback" id="electricity-feedback" role="status"></div>
+      <div class="form-feedback" id="electricity-feedback" role="status" aria-atomic="true"></div>
     </div>
 
     <div class="readings-history">
@@ -206,7 +211,7 @@ $meterSelect = function (string $prefix, string $energyType) use ($metersByEnerg
           <tbody id="electricity-tbody"><tr><td colspan="7" class="td-empty">…</td></tr></tbody>
         </table>
       </div>
-      <div class="form-feedback" id="electricity-del-feedback" role="status"></div>
+      <div class="form-feedback" id="electricity-del-feedback" role="status" aria-atomic="true"></div>
       <?= $this->partial('_pager', ['id' => 'electricity-pager']) ?>
     </div>
 
@@ -263,7 +268,7 @@ $meterSelect = function (string $prefix, string $energyType) use ($metersByEnerg
           <p class="card-sub"><?= $this->te('meter.battery_hint') ?></p>
           <div class="form-feedback" id="battery-closure-state" hidden></div>
           <button type="button" class="btn btn-amber" id="battery-btn"><?= $this->te('common.save') ?></button>
-          <div class="form-feedback" id="battery-feedback" role="status"></div>
+          <div class="form-feedback" id="battery-feedback" role="status" aria-atomic="true"></div>
         </div>
         <div class="readings-history">
           <div class="readings-history-header">
@@ -281,7 +286,7 @@ $meterSelect = function (string $prefix, string $energyType) use ($metersByEnerg
               <tbody id="battery-tbody"><tr><td colspan="4" class="td-empty">…</td></tr></tbody>
             </table>
           </div>
-          <div class="form-feedback" id="battery-del-feedback" role="status"></div>
+          <div class="form-feedback" id="battery-del-feedback" role="status" aria-atomic="true"></div>
           <?= $this->partial('_pager', ['id' => 'battery-pager']) ?>
         </div>
       </div>
@@ -315,7 +320,7 @@ $meterSelect = function (string $prefix, string $energyType) use ($metersByEnerg
         </div>
         <div class="form-feedback" id="<?= $id ?>-closure-state" hidden></div>
         <button type="button" class="btn btn-amber" id="<?= $id ?>-btn"><?= $this->te('common.save') ?></button>
-        <div class="form-feedback" id="<?= $id ?>-feedback" role="status"></div>
+        <div class="form-feedback" id="<?= $id ?>-feedback" role="status" aria-atomic="true"></div>
       </div>
 
       <div class="readings-history">
@@ -334,7 +339,7 @@ $meterSelect = function (string $prefix, string $energyType) use ($metersByEnerg
             <tbody id="<?= $id ?>-tbody"><tr><td colspan="4" class="td-empty">…</td></tr></tbody>
           </table>
         </div>
-        <div class="form-feedback" id="<?= $id ?>-del-feedback" role="status"></div>
+        <div class="form-feedback" id="<?= $id ?>-del-feedback" role="status" aria-atomic="true"></div>
         <?= $this->partial('_pager', ['id' => $energy . '-pager']) ?>
       </div>
     </div>
@@ -356,6 +361,8 @@ $meterSelect = function (string $prefix, string $energyType) use ($metersByEnerg
         'i18n' => [
             'invalidUtility' => $this->t('meter.invalid_utility'),
             'invalidElectricity' => $this->t('meter.invalid_electricity'),
+            'loading' => $this->t('common.loading'),
+            'loadError' => $this->t('dash.load_error'),
             'sending' => $this->t('meter.sending'),
             'saved' => $this->t('meter.saved'),
             'unknownError' => $this->t('meter.unknown_error'),
@@ -375,6 +382,7 @@ $meterSelect = function (string $prefix, string $energyType) use ($metersByEnerg
             // Statut de pagination (#257) : jetons {page} / {pages} / {total}
             // substitués côté client, comme Translator::t() côté PHP.
             'pageStatus' => $this->t('meter.page_status'),
+            'savedRefreshFailed' => $this->t('meter.saved_refresh_failed'),
             'savedElsewhere' => $this->t('meter.saved_elsewhere'),
             // Aucun compteur ouvert pour ce fluide (#55) : la saisie est bloquée
             // côté client plutôt que refusée en 422 après coup.

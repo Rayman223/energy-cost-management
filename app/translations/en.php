@@ -357,7 +357,8 @@ return [
     'meter.page_prev' => 'Previous',
     'meter.page_next' => 'Next',
     'meter.page_status' => 'Page {page} / {pages} ({total} readings)',
-    'meter.saved_elsewhere' => '✓ Saved — the reading is back-dated, it appears on a later page.',
+    'meter.saved_elsewhere' => '✓ Saved. The reading is outside the visible page.',
+    'meter.saved_refresh_failed' => '✓ Reading saved. Could not refresh the history.',
 
     'common.theme' => 'Toggle theme',
 'common.discord' => 'Join us on Discord',
@@ -567,6 +568,17 @@ return [
     'dash.chart.solar'     => 'PV production',
     'dash.chart.gas'       => 'Gas usage (m³)',
     'dash.chart.water'     => 'Water usage (m³)',
+    'dash.status.result' => '{energy} — {period}. {result}',
+    'dash.status.volume' => '{volume} m³. Cost unavailable without a tariff.',
+    'dash.status.year' => 'Months with data: {available}. Unavailable: {missing}. Loading errors: {errors}.',
+    'dash.chart.show' => 'Show chart data',
+    'dash.chart.days' => '30 days',
+    'dash.chart.hint' => 'Values are available in the expandable table below the chart.',
+    'dash.chart.fallback' => 'Chart unavailable. See the table below.',
+    'dash.chart.date' => 'Date',
+    'dash.chart.partial' => '{date} (partial month)',
+    'dash.chart.missing' => 'Unavailable',
+    'dash.chart.empty' => 'No data for this period.',
 
     'dash.water.projection' => '(end-of-month projection)',
 

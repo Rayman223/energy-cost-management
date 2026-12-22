@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * Contrôle de pagination d'un tableau d'historique (#257).
  *
@@ -13,6 +15,6 @@
 ?>
 <div class="pager" id="<?= $this->e($id) ?>" hidden>
   <button type="button" class="btn btn-ghost btn-xs" data-page-prev disabled>‹ <?= $this->te('meter.page_prev') ?></button>
-  <span class="pager-status" data-page-status aria-live="polite"></span>
+  <span class="pager-status" data-page-status></span>
   <button type="button" class="btn btn-ghost btn-xs" data-page-next disabled><?= $this->te('meter.page_next') ?> ›</button>
 </div>

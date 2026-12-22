@@ -385,3 +385,50 @@ Les obstacles relevés pour un correctif sont la perte de focus et
 l'annonce manquante après une saisie réussie, la mise à jour silencieuse
 de la période et du coût, et l'accès aux valeurs du graphique. Le retour
 après connexion avec un fournisseur de production reste à vérifier.
+
+## Contre-vérification de l’accessibilité #187 du 20 décembre 2026
+
+Recette HTTPS locale avec le compte fictif et les données du 17 décembre
+décrits ci-dessus. Firefox ESR 153.7.0 et Orca 48.1 sous Linux, en français.
+Les citations proviennent du journal de sortie vocale d’Orca. Les contrôles
+du focus utilisent également l’élément actif du navigateur.
+
+| Parcours au clavier | Résultat observé |
+| --- | --- |
+| Saisir 2 700 kWh dans Import T1 puis activer Enregistrer avec Entrée | Le nombre de relevés passe de 76 à 77. Le focus reste sur Enregistrer. Orca annonce « ✓ Enregistré. » une fois, sans annonce de pagination concurrente. |
+| Atteindre Suivant dans l’historique et appuyer sur Entrée | Orca annonce « Page 2 / 4 (77 relevés) ». Le focus reste sur Suivant. |
+| Ouvrir le panneau Électricité et activer Mois précédent | Le focus reste sur la commande. Orca annonce « Électricité — Novembre 2026. Coût estimé · 27,00 € ». Deux allers-retours supplémentaires annoncent aussi décembre depuis le cache, puis novembre. |
+| Choisir 1 an, atteindre Afficher les données du graphique, ouvrir avec Espace et lire le tableau | Orca lit les en-têtes en kWh, octobre comme mois partiel, 274,5 pour son import T1, puis novembre et 270 pour son import T1. Les zéros d’injection sont lus. |
+
+Lors du premier essai, le journal indiquait qu’Orca filtrait des événements
+d’insertion rapprochés pendant le rendu de l’historique ou des coûts.
+L’actualisation de l’horloge pouvait aussi précéder immédiatement l’annonce.
+La confirmation est donc différée après le rendu et tient compte du dernier
+changement de seconde. La pagination n’annonce que les navigations explicites.
+Si une fermeture réelle désactive le bouton encore focalisé, la date reçoit
+le focus pour permettre de choisir un relevé antérieur à la fermeture.
+
+Les tableaux conservent les zéros numériques agrégés par le serveur. Pour
+les imports et injections, un zéro agrégé ne garantit pas qu’un index a été
+relevé ce jour-là. Le client ne transforme plus les volumes manquants ou
+les composantes d’injection absentes en zéro. Une valeur indisponible reste
+distincte d’une mesure nulle dans les séries et le tableau.
+
+### Vérifications complémentaires et limites
+
+Chromium a exercé les quatre formulaires et les trois panneaux de coût
+en français, anglais, néerlandais et allemand, dans les deux thèmes.
+Les contrôles ont inclus les boutons de période, les tableaux dépliants,
+le changement de thème, le blocage de Chart.js et, en français, des POST
+ralentis avec erreur simulée, activations répétées et déplacement du focus.
+La recette n’a qu’une cible par type. Pour le contrôle des sélecteurs,
+une seconde option désactivée a été ajoutée au DOM du navigateur.
+
+La fenêtre mobile de Chromium ne valide pas TalkBack. Sur Android, reprendre
+les trois parcours avec TalkBack et un compte de recette dédié, vérifier
+l’annonce unique après double toucher, le retour au mois courant, puis
+l’ouverture et la lecture par ligne et colonne des trois tableaux, y compris
+en défilement horizontal. Refaire le contrôle avec les deux thèmes et les
+autres langues. Les parcours authentifiés en production restent à vérifier
+séparément avec des données de test. Aucune conformité WCAG globale ne
+peut être déduite de ces observations.

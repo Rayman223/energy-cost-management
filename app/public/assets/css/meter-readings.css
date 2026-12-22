@@ -122,6 +122,7 @@
 }
 .readings .gas-history { overflow: auto; }
 .readings .gas-history :is(th, td) { padding-inline: 12px; }
+.readings .form-feedback { overflow-wrap: anywhere; }
 .readings-history .form-feedback:empty,
 .readings .gas-form .form-feedback:empty { margin: 0; min-height: 0; }
 .readings .pager { flex-wrap: wrap; }
@@ -129,3 +130,8 @@
 @media (max-width: 850px) {
   .readings-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.readings .gas-form .btn[aria-disabled="true"] { cursor: progress; }
+.readings select.form-input option { background: var(--surface); color: var(--text); }
+.readings select.form-input option:disabled { color: var(--muted); }
+:root[data-theme="dark"] .readings select.form-input { color-scheme: dark; }
