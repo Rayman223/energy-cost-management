@@ -168,7 +168,8 @@ explique pourquoi, parce que le sujet est une source d'erreurs classique.
 
 | Étape | Fuseau | Qui s'en charge |
 | --- | --- | --- |
-| Fenêtre demandée par le cron | calculée dans `config.timezone`, **convertie en UTC** pour la requête | `EntsoePriceClient` : `$from->setTimezone(new DateTimeZone('UTC'))->format('YmdHi')` |
+| Fenêtre demandée par le cron sans argument | journées de marché en `Europe/Brussels` (CET/CEST), bornes **converties en UTC** pour la requête | `cron_dynamic_prices.php` et `EntsoePriceClient` |
+| Fenêtre d'un rattrapage (`--from`, `--to`) | minuits **UTC** | `DynamicPriceBackfill` |
 | Horodatages du XML reçu | **déjà en UTC**, suffixés `Z` (ex. `2026-07-27T22:00Z`) | ENTSO-E |
 | Instants écrits en base | **UTC** | `EntsoePriceParser` : `->setTimezone(new DateTimeZone('UTC'))` |
 | Heures affichées à l'écran | fuseau de l'utilisateur | `user_profiles.timezone` |
@@ -195,12 +196,10 @@ Deux conséquences pratiques :
 
 - **`config.timezone`** doit valoir `'UTC'` sur tous les environnements (voir
   [`config.example.php`](../config/config.example.php)) : c'est le fuseau appliqué
-  par `bootstrap.php` via `date_default_timezone_set()`. La fenêtre du cron
-  (`today 00:00` → `+2 days`) est calculée dans ce fuseau — elle couvre le
-  day-ahead J+1 dans les deux cas, mais UTC garde les bornes lisibles.
-- Le **cron système** (crontab ou Unraid), lui, s'exécute dans le fuseau du
-  serveur. C'est le seul endroit où l'heure locale compte vraiment : voir la note
-  de l'étape 9 sur l'horaire à retenir selon que le serveur est en UTC ou en CET.
+  par `bootstrap.php` via `date_default_timezone_set()`.
+- L'heure de déclenchement suit le fuseau du **cron système** sur une
+  installation classique, ou `EC_SCHEDULER_TZ` dans le conteneur Unraid.
+  Voir l'étape 9 pour les horaires de planification.
 
 ---
 
@@ -437,8 +436,9 @@ belges et français :
 ```
 
 Sans argument, le script traite toutes les zones (config + profils) de
-**aujourd'hui 00:00 à après-demain 00:00** dans le fuseau de `config.timezone`
-(UTC par convention, étape 5), ce qui couvre le jour courant et le day-ahead J+1.
+**aujourd'hui 00:00 inclus à après-demain 00:00 exclu**, dans le fuseau du marché
+`Europe/Brussels` (CET/CEST). La fenêtre couvre les deux journées de livraison
+et ses bornes sont converties en UTC pour la requête.
 
 Préfixes de sortie et codes de retour :
 
@@ -447,12 +447,15 @@ Préfixes de sortie et codes de retour :
 | `[OK] <zone> : N prix enregistrés (…)` | succès | `0` |
 | `[SKIP] Tarif dynamique désactivé…` | `enabled` est à `false` | `0` |
 | `[WARN] <zone> : aucun prix retourné…` | requête acceptée, aucune donnée | `0` |
+| `[SKIP] Import des prix interrompu…` | pause constatée au démarrage ou pendant l'import | `75` |
+| `[WARN] <zone> : … la fenêtre est déjà intégralement couverte en base.` | échec transitoire après les reprises, prix complets en base | `75` |
 | `[ERROR] Token ENTSO-E manquant…` | token vide ou `change_me` | `1` |
 | `[ERROR] Provider non supporté: …` | `provider` ≠ `entsoe` | `1` |
-| `[ERROR] <zone> : <message>` | erreur HTTP ou XML sur une zone | `1` |
+| `[ERROR] <zone> : <message>` | échec de l'import ou de la vérification de couverture sur une zone | `1` |
 
-Le code `1` est renvoyé dès qu'**au moins une** zone est en erreur ; les autres
-zones sont malgré tout traitées.
+En fin de parcours, le code `1` est prioritaire si **au moins une** zone est en
+erreur. Le code `75` signale un repli sur les prix en base lorsque toutes les zones
+se terminent avec un succès ou un avertissement.
 
 ### Rattraper une période passée
 
@@ -472,9 +475,10 @@ Sur une installation classique, passer les mêmes options directement à
 `php app/scripts/cron_dynamic_prices.php`. L'import peut être relancé sans
 doublons et met à jour les cotations déjà présentes dans cette fenêtre. Un
 rattrapage sans cotations dans la fenêtre ou en échec renvoie le code `1`.
-Sur Unraid, il partage le verrou et le journal privé de la tâche `dynamic-prices`.
-Le code `75` indique que la tâche est active ou suspendue. La ligne « backfill »
-du journal donne le résultat de la commande.
+Le code `75` signale un rattrapage suspendu. Sur Unraid, le rattrapage partage le
+verrou et le journal privé de la tâche `dynamic-prices`. Le code `75` indique
+aussi que le verrou est déjà occupé. La ligne « backfill » du journal donne le
+résultat de la commande.
 
 ---
 
@@ -539,8 +543,9 @@ CEST l'été). La planification retenue est **13:30 + une passe de rattrapage à
 18:30** : l'insertion étant idempotente, la seconde exécution ne coûte qu'un appel
 API et rattrape les publications en retard.
 
-Ces heures s'entendent dans le **fuseau du serveur**, qui est le seul fuseau que
-le cron connaisse (l'application, elle, travaille en UTC — étape 5) :
+Sur une installation classique, le **fuseau du serveur** détermine les heures
+de déclenchement dans la crontab. Les fenêtres de prix suivent les journées de
+marché décrites à l'étape 5.
 
 | Fuseau du serveur | Expression cron | Correspond à |
 | --- | --- | --- |
@@ -570,11 +575,13 @@ docker exec energy-cost-prd php app/scripts/run_scheduled_task.php load-profiles
 tail -f /mnt/user/www/energy-cost/data/logs/dynamic-prices.log
 ```
 
-Codes : 0 = succès, 1 = erreur, 2 = profils manquants (constat attendu), 75 =
-tâche déjà active ou suspendue, y compris si une pause intervient pendant
-l’import de prix. Le relais de notifications reste sur l’hôte ;
-voir le [guide Unraid](unraid-containers.md). Les crontabs classiques ci-dessus
-concernent uniquement les hébergements sans scheduler interne.
+La commande renvoie `0` en cas de succès et `1` en cas d'erreur gérée.
+`load-profiles` renvoie `2` pour des profils manquants. Le code `75` indique
+une tâche déjà active ou suspendue, ou un repli de l'import de prix sur une
+couverture complète en base (étape 7).
+Le relais de notifications reste sur l’hôte. Voir le [guide Unraid](unraid-containers.md).
+Les crontabs classiques ci-dessus concernent uniquement les hébergements sans
+scheduler interne.
 
 ## 10. Dépannage
 
@@ -585,9 +592,10 @@ appel. Le journal privé indique les nouvelles tentatives avec `[RETRY]`.
 Après épuisement des tentatives sur une erreur temporaire, la tâche planifiée
 consigne un avertissement si les prix en base couvrent déjà intégralement
 aujourd’hui et demain, en heure de marché (CET/CEST), pour la zone concernée.
-Ce repli renvoie le code 75 et conserve l’état des alertes tant qu’un import n’a
-pas confirmé le rétablissement de l’API. Une lacune, une vérification de couverture
-indisponible ou une erreur non temporaire laisse la tâche en échec et peut
+Si toutes les zones se terminent avec un succès ou un avertissement, ce repli
+renvoie le code `75` et conserve l’état des alertes pour cette exécution.
+Une lacune ou une vérification de couverture indisponible après une erreur
+temporaire, ou une erreur non temporaire, laisse la tâche en échec et peut
 déclencher la notification Unraid. Le rattrapage manuel applique les mêmes
 tentatives et renvoie son code de sortie à l’opérateur.
 Une pause du scheduler arrête l’import avant la prochaine requête et conserve

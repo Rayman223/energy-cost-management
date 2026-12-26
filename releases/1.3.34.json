@@ -3,7 +3,7 @@
   "announcements": {
     "en": {
       "title": "Version 1.3.34",
-      "content": "**Fixes**\n- Log a temporary ENTSO-E refresh failure as a warning when both delivery days already have complete prices for the affected bidding zone. Preserve existing alerts during this fallback. Incomplete coverage and permanent failures still trigger scheduled import alerts.\n- Keep importing the remaining bidding zones when the database coverage check fails and report the failure for the affected zone.\n- Align the automatic import window with the market timezone used by the freshness check, including daylight saving transitions.\n\n**Maintenance**\n- Document the scheduled alert behavior and cover transient failures, coverage gaps, unavailable coverage checks, permanent errors, and manual backfills in regression tests."
+      "content": "**Fixes**\n- After exhausting ENTSO-E retries, log a transient failure as a warning when both delivery days already have complete prices for the affected bidding zone. Preserve the notification state for runs that exit with code 75. A permanent failure or a transient failure with incomplete or unavailable coverage can still trigger a scheduled alert.\n- Keep importing the remaining bidding zones when the database coverage check fails and report the failure for the affected zone.\n- Align the automatic import window with the market timezone used by the freshness check, including daylight saving transitions.\n\n**Maintenance**\n- Document the automatic market-day window, UTC backfill dates, and the fallback exit code.\n- Cover transient failures, coverage gaps, unavailable coverage checks, permanent errors, and manual backfills in regression tests."
     }
   }
 }
