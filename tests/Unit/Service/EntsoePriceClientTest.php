@@ -6,6 +6,7 @@ namespace Tests\Unit\Service;
 
 use App\Service\EntsoePriceClient;
 use App\Service\EntsoePriceParser;
+use App\Service\EntsoeTemporaryFailure;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -85,16 +86,37 @@ final class EntsoePriceClientTest extends TestCase
         yield 'cURL truncated successful response' => [200, CURLE_PARTIAL_FILE];
     }
 
-    public function testStopsAfterThreeAttemptsAndReportsTheLastError(): void
+    #[DataProvider('exhaustedFailures')]
+    public function testStopsAfterThreeAttemptsAndReportsTheLastError(int $status, string $body, int $errno, string $message): void
     {
         $this->assertFetchFails([
             self::response(599),
             self::response(599),
-            self::response(400, self::acknowledgement(self::UPSTREAM_TIMEOUT)),
-        ], 'Erreur API ENTSO-E (HTTP 400): ' . self::UPSTREAM_TIMEOUT);
+            self::response($status, $body, $errno),
+        ], $message, EntsoeTemporaryFailure::class);
 
         self::assertCount(3, $this->requests);
         self::assertSame([[2, 5, 599, 0], [3, 15, 599, 0]], $this->retries);
+    }
+
+    /** @return iterable<string, array{int, string, int, string}> */
+    public static function exhaustedFailures(): iterable
+    {
+        yield 'HTTP 599' => [599, '', 0, 'Erreur API ENTSO-E (HTTP 599): réponse non-2xx'];
+        yield 'upstream timeout' => [
+            400, self::acknowledgement(self::UPSTREAM_TIMEOUT), 0, 'Erreur API ENTSO-E (HTTP 400): ' . self::UPSTREAM_TIMEOUT,
+        ];
+        yield 'cURL timeout' => [0, '', CURLE_OPERATION_TIMEDOUT, 'Erreur API ENTSO-E (HTTP 0): cURL error'];
+    }
+
+    public function testPermanentFailureAfterARetryRemainsPermanent(): void
+    {
+        $this->assertFetchFails([
+            self::response(599),
+            self::response(401),
+        ], 'Erreur API ENTSO-E (HTTP 401): réponse non-2xx');
+
+        self::assertSame([[2, 5, 599, 0]], $this->retries);
     }
 
     #[DataProvider('permanentFailures')]
@@ -150,12 +172,13 @@ final class EntsoePriceClientTest extends TestCase
     }
 
     /** @param list<array{ok: bool, status: int, body: string, curl_errno: int, error: string}> $responses */
-    private function assertFetchFails(array $responses, string $expected): void
+    private function assertFetchFails(array $responses, string $expected, string $exceptionClass = RuntimeException::class): void
     {
         try {
             $this->fetch($responses);
             self::fail('Expected the import to fail');
         } catch (RuntimeException $exception) {
+            self::assertSame($exceptionClass, $exception::class);
             self::assertSame($expected, $exception->getMessage());
         }
     }

@@ -70,11 +70,13 @@ final class EntsoePriceClient
             $errno = (int) ($result['curl_errno'] ?? 0);
             $reason = $this->parser->errorReason($body);
             $delay = self::RETRY_DELAYS[$attempt - 1] ?? null;
+            $retryable = self::isRetryable($status, $errno, $reason);
 
-            if ($delay === null || !self::isRetryable($status, $errno, $reason)) {
+            if ($delay === null || !$retryable) {
                 $error = is_string($result['error'] ?? null) ? $result['error'] : '';
-                $message = $reason ?? ($error !== '' ? $error : 'réponse non-2xx');
-                throw new RuntimeException(sprintf('Erreur API ENTSO-E (HTTP %d): %s', $status, $message));
+                $detail = $reason ?? ($error !== '' ? $error : 'réponse non-2xx');
+                $message = sprintf('Erreur API ENTSO-E (HTTP %d): %s', $status, $detail);
+                throw $retryable ? new EntsoeTemporaryFailure($message) : new RuntimeException($message);
             }
 
             ($this->waitBeforeRetry)($attempt + 1, $delay, $status, $errno);

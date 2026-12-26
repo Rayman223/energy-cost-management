@@ -6,8 +6,10 @@ use App\Infrastructure\Database;
 use App\Infrastructure\HttpClient;
 use App\Repository\DynamicPriceRepository;
 use App\Service\DynamicPriceBackfill;
+use App\Service\DynamicPriceFreshness;
 use App\Service\EntsoePriceClient;
 use App\Service\EntsoePriceParser;
+use App\Service\EntsoeTemporaryFailure;
 use App\Service\ScheduledTaskRunner;
 
 /**
@@ -82,16 +84,17 @@ if ($backfill !== null) {
     $zones = [$backfill->zone];
 }
 
-// Fenêtre : aujourd'hui 00:00 → après-demain 00:00 (locale) afin de couvrir
-// le jour courant et le jour J+1 publié en day-ahead.
-$from = $backfill->from ?? new DateTimeImmutable('today 00:00');
+// Utiliser les mêmes journées de livraison que le contrôle de fraîcheur.
+$from = $backfill->from ?? new DateTimeImmutable('today', new DateTimeZone(DynamicPriceFreshness::DELIVERY_TIMEZONE));
 $to   = $backfill->to ?? $from->modify('+2 days');
 
 $http = new HttpClient();
 $parser = new EntsoePriceParser();
 $hadError = false;
+$usedStoredPrices = false;
 foreach ($zones as $zone) {
     $exitIfPaused();
+    $repo = new DynamicPriceRepository($pdo, $zone);
     $client = new EntsoePriceClient(
         get:           $http->get(...),
         parser:        $parser,
@@ -120,6 +123,12 @@ foreach ($zones as $zone) {
             $prices = $backfill->filterPrices($prices);
         }
     } catch (\Throwable $e) {
+        if ($backfill === null && $e instanceof EntsoeTemporaryFailure
+            && DynamicPriceFreshness::missingSeconds($from, $to, $repo->coveredPeriods($from, $to)) === 0) {
+            echo "[WARN] {$zone} : " . $e->getMessage() . " ; la fenêtre est déjà intégralement couverte en base.\n";
+            $usedStoredPrices = true;
+            continue;
+        }
         echo "[ERROR] {$zone} : " . $e->getMessage() . "\n";
         $hadError = true;
         continue;
@@ -132,10 +141,13 @@ foreach ($zones as $zone) {
         continue;
     }
 
-    $repo  = new DynamicPriceRepository($pdo, $zone);
     $count = $repo->upsertPrices($prices, $provider);
 
     echo sprintf("[OK] %s : %d prix enregistrés (%s → %s).\n", $zone, $count, $from->format('Y-m-d'), $to->format('Y-m-d'));
 }
 
-exit($hadError ? 1 : 0);
+if ($hadError) {
+    exit(1);
+}
+// Keep pending alerts until an actual refresh has succeeded.
+exit($usedStoredPrices ? ScheduledTaskRunner::EXIT_SKIPPED : 0);

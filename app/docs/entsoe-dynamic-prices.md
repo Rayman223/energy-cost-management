@@ -581,10 +581,14 @@ concernent uniquement les hébergements sans scheduler interne.
 En cas d’erreur temporaire d’ENTSO-E (par exemple une réponse tronquée, un HTTP
 599 ou un HTTP 400 avec `connect timeout error occurred`), l’import retente la
 même requête après 5 puis 15 secondes, avec le `timeout` configuré pour chaque
-appel. Le journal privé indique les nouvelles tentatives avec `[RETRY]`. Si la
-dernière tentative échoue, le relais Unraid peut signaler l’échec de la tâche
-planifiée. Le rattrapage manuel applique les mêmes tentatives et renvoie son
-code de sortie à l’opérateur.
+appel. Le journal privé indique les nouvelles tentatives avec `[RETRY]`.
+Après épuisement des tentatives sur une erreur temporaire, la tâche planifiée
+consigne un avertissement si les prix en base couvrent déjà intégralement
+aujourd’hui et demain, en heure de marché (CET/CEST), pour la zone concernée.
+Ce repli renvoie le code 75 et conserve l’état des alertes tant qu’un import n’a
+pas confirmé le rétablissement de l’API. Une lacune ou une erreur non temporaire
+laisse la tâche en échec et peut déclencher la notification Unraid. Le rattrapage
+manuel applique les mêmes tentatives et renvoie son code de sortie à l’opérateur.
 Une pause du scheduler arrête l’import avant la prochaine requête et conserve
 l’état des alertes.
 

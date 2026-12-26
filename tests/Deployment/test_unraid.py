@@ -327,6 +327,128 @@ class OperatorTest(unittest.TestCase):
 
 
 class TaskProcessTest(unittest.TestCase):
+    def test_temporary_price_refresh_alert_depends_on_stored_coverage(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in ("var/scheduler", "var/tmp", "var/notifications", "logs", "app/scripts", "vendor"):
+                (root / name).mkdir(parents=True)
+            script = Path("app/scripts/cron_dynamic_prices.php")
+            (root / script).write_bytes((REPO / script).read_bytes())
+            (root / "app/bootstrap.php").write_text(
+                "<?php date_default_timezone_set('UTC'); "
+                "return ['database' => [], 'dynamic_prices' => ['enabled' => true, 'security_token' => 'test']];"
+            )
+            (root / "vendor/autoload.php").write_text(r"""<?php
+declare(strict_types=1);
+
+namespace App\Infrastructure;
+
+use App\Service\EntsoeTemporaryFailure;
+use App\Support\Dates;
+
+require getenv('TASK_TEST_AUTOLOAD');
+
+final class Database
+{
+    public function __construct(array $config) {}
+
+    public function pdo(): \PDO
+    {
+        return new class extends \PDO {
+            public function __construct() {}
+
+            public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): false
+            {
+                return false;
+            }
+
+            public function prepare(string $query, array $options = []): \PDOStatement
+            {
+                return new class extends \PDOStatement {
+                    public function __construct() {}
+
+                    public function execute(?array $params = null): bool
+                    {
+                        file_put_contents(__DIR__ . '/../var/coverage-query', json_encode($params, JSON_THROW_ON_ERROR));
+                        return true;
+                    }
+
+                    public function fetchAll(int $mode = \PDO::FETCH_DEFAULT, mixed ...$args): array
+                    {
+                        $day = new \DateTimeImmutable('today', new \DateTimeZone('Europe/Brussels'));
+                        $to = $day->modify('+2 days')->setTimezone(Dates::utc());
+                        $periods = [];
+                        for ($start = $day->setTimezone(Dates::utc()); $start < $to; $start = $end) {
+                            $end = $start->modify('+15 minutes');
+                            if (getenv('TASK_TEST_RESULT') === 'gap' && $start == $to->modify('-30 minutes')) {
+                                continue;
+                            }
+                            $periods[] = ['period_start' => Dates::toDbString($start), 'period_end' => Dates::toDbString($end)];
+                        }
+                        return $periods;
+                    }
+                };
+            }
+        };
+    }
+}
+
+final class HttpClient
+{
+    public function get(string $url, int $timeout): array
+    {
+        if (getenv('TASK_TEST_RESULT') === 'permanent') {
+            return ['ok' => false, 'status' => 401];
+        }
+        throw new EntsoeTemporaryFailure('Erreur API ENTSO-E (HTTP 599): réponse non-2xx');
+    }
+}
+""")
+            code = (
+                "require getenv('TASK_TEST_AUTOLOAD'); "
+                "exit((new App\\Service\\ScheduledTaskRunner($argv[1]))->run('dynamic-prices', array_slice($argv, 2)));"
+            )
+
+            def task(scenario, *args):
+                return subprocess.run(
+                    ["php", "-r", code, str(root), *args],
+                    env={
+                        **os.environ,
+                        "TASK_TEST_AUTOLOAD": str(REPO / "vendor/autoload.php"),
+                        "TASK_TEST_RESULT": scenario,
+                    },
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+
+            notification = root / "var/notifications/dynamic-prices.json"
+            coverage = root / "var/coverage-query"
+            log = root / "logs/dynamic-prices.log"
+            result = task("covered")
+            self.assertEqual(result.returncode, 75, result.stderr)
+            self.assertFalse(notification.exists())
+            self.assertIn("exit=75\n[WARN] 10YBE----------2 : Erreur API ENTSO-E (HTTP 599)", log.read_text())
+            self.assertEqual(json.loads(coverage.read_text())["zone"], "10YBE----------2")
+
+            for scenario, status in (("gap", 599), ("permanent", 401)):
+                with self.subTest(scenario=scenario):
+                    coverage.unlink(missing_ok=True)
+                    result = task(scenario)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertTrue(json.loads(notification.read_text())["pending"])
+                    self.assertIn(f"exit=1\n[ERROR] 10YBE----------2 : Erreur API ENTSO-E (HTTP {status})", log.read_text())
+                    self.assertEqual(coverage.exists(), scenario == "gap")
+
+            previous_notification = notification.read_bytes()
+            result = task("covered", "--from=2026-12-26", "--to=2026-12-28", "--zone=10YBE----------2")
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("backfill exit=1\n[ERROR]", log.read_text())
+            self.assertFalse(coverage.exists())
+            self.assertEqual(notification.read_bytes(), previous_notification)
+            self.assertEqual(task("covered").returncode, 75)
+            self.assertEqual(notification.read_bytes(), previous_notification)
+
     def test_dynamic_prices_stop_during_maintenance_without_queuing_a_failure(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
