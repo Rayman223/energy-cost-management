@@ -586,9 +586,10 @@ Après épuisement des tentatives sur une erreur temporaire, la tâche planifié
 consigne un avertissement si les prix en base couvrent déjà intégralement
 aujourd’hui et demain, en heure de marché (CET/CEST), pour la zone concernée.
 Ce repli renvoie le code 75 et conserve l’état des alertes tant qu’un import n’a
-pas confirmé le rétablissement de l’API. Une lacune ou une erreur non temporaire
-laisse la tâche en échec et peut déclencher la notification Unraid. Le rattrapage
-manuel applique les mêmes tentatives et renvoie son code de sortie à l’opérateur.
+pas confirmé le rétablissement de l’API. Une lacune, une vérification de couverture
+indisponible ou une erreur non temporaire laisse la tâche en échec et peut
+déclencher la notification Unraid. Le rattrapage manuel applique les mêmes
+tentatives et renvoie son code de sortie à l’opérateur.
 Une pause du scheduler arrête l’import avant la prochaine requête et conserve
 l’état des alertes.
 

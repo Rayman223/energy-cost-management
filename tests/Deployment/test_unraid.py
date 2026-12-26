@@ -357,9 +357,19 @@ final class Database
         return new class extends \PDO {
             public function __construct() {}
 
-            public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): false
+            public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): \PDOStatement|false
             {
-                return false;
+                if (getenv('TASK_TEST_RESULT') !== 'coverage-failure') {
+                    return false;
+                }
+                return new class extends \PDOStatement {
+                    public function __construct() {}
+
+                    public function fetchAll(int $mode = \PDO::FETCH_DEFAULT, mixed ...$args): array
+                    {
+                        return ['10YNL----------L'];
+                    }
+                };
             }
 
             public function prepare(string $query, array $options = []): \PDOStatement
@@ -369,6 +379,9 @@ final class Database
 
                     public function execute(?array $params = null): bool
                     {
+                        if (getenv('TASK_TEST_RESULT') === 'coverage-failure') {
+                            throw new \PDOException('Coverage query timed out');
+                        }
                         file_put_contents(__DIR__ . '/../var/coverage-query', json_encode($params, JSON_THROW_ON_ERROR));
                         return true;
                     }
@@ -399,6 +412,9 @@ final class HttpClient
     {
         if (getenv('TASK_TEST_RESULT') === 'permanent') {
             return ['ok' => false, 'status' => 401];
+        }
+        if (str_contains($url, 'in_Domain=10YNL----------L')) {
+            return ['ok' => true, 'status' => 200, 'body' => '<Publication_MarketDocument/>'];
         }
         throw new EntsoeTemporaryFailure('Erreur API ENTSO-E (HTTP 599): réponse non-2xx');
     }
@@ -448,6 +464,12 @@ final class HttpClient
             self.assertEqual(notification.read_bytes(), previous_notification)
             self.assertEqual(task("covered").returncode, 75)
             self.assertEqual(notification.read_bytes(), previous_notification)
+
+            result = task("coverage-failure")
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertTrue(json.loads(notification.read_text())["pending"])
+            self.assertIn("vérification de la couverture en base impossible", log.read_text())
+            self.assertIn("[WARN] 10YNL----------L : aucun prix retourné", log.read_text())
 
     def test_dynamic_prices_stop_during_maintenance_without_queuing_a_failure(self):
         with tempfile.TemporaryDirectory() as temp:

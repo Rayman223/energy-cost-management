@@ -3,7 +3,7 @@
   "announcements": {
     "en": {
       "title": "Version 1.3.34",
-      "content": "**Fixes**\n- Log a temporary ENTSO-E refresh failure as a warning when both delivery days already have complete prices for the affected bidding zone. Preserve existing alerts during this fallback. Incomplete coverage and permanent failures still trigger scheduled import alerts.\n- Align the automatic import window with the market timezone used by the freshness check, including daylight saving transitions.\n\n**Maintenance**\n- Document the scheduled alert behavior and cover transient failures, coverage gaps, permanent errors, and manual backfills in regression tests."
+      "content": "**Fixes**\n- Log a temporary ENTSO-E refresh failure as a warning when both delivery days already have complete prices for the affected bidding zone. Preserve existing alerts during this fallback. Incomplete coverage and permanent failures still trigger scheduled import alerts.\n- Keep importing the remaining bidding zones when the database coverage check fails and report the failure for the affected zone.\n- Align the automatic import window with the market timezone used by the freshness check, including daylight saving transitions.\n\n**Maintenance**\n- Document the scheduled alert behavior and cover transient failures, coverage gaps, unavailable coverage checks, permanent errors, and manual backfills in regression tests."
     }
   }
 }

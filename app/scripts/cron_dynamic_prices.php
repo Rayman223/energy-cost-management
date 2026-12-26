@@ -123,13 +123,19 @@ foreach ($zones as $zone) {
             $prices = $backfill->filterPrices($prices);
         }
     } catch (\Throwable $e) {
-        if ($backfill === null && $e instanceof EntsoeTemporaryFailure
-            && DynamicPriceFreshness::missingSeconds($from, $to, $repo->coveredPeriods($from, $to)) === 0) {
-            echo "[WARN] {$zone} : " . $e->getMessage() . " ; la fenêtre est déjà intégralement couverte en base.\n";
-            $usedStoredPrices = true;
-            continue;
+        $message = $e->getMessage();
+        if ($backfill === null && $e instanceof EntsoeTemporaryFailure) {
+            try {
+                if (DynamicPriceFreshness::missingSeconds($from, $to, $repo->coveredPeriods($from, $to)) === 0) {
+                    echo "[WARN] {$zone} : {$message} ; la fenêtre est déjà intégralement couverte en base.\n";
+                    $usedStoredPrices = true;
+                    continue;
+                }
+            } catch (PDOException $coverageError) {
+                $message .= " ; vérification de la couverture en base impossible ({$coverageError->getCode()}).";
+            }
         }
-        echo "[ERROR] {$zone} : " . $e->getMessage() . "\n";
+        echo "[ERROR] {$zone} : {$message}\n";
         $hadError = true;
         continue;
     }
